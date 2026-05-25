@@ -1,0 +1,116 @@
+.excalidraw {
+  .design-assistant-welcome {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+    gap: 1.25rem;
+    padding: 0;
+    text-align: left;
+  }
+
+  .design-assistant-welcome__hero {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.5rem;
+    width: 100%;
+    padding-right: 0.25rem;
+  }
+
+  .design-assistant-welcome__title {
+    margin: 0;
+    font-size: 1.5rem;
+    font-weight: 700;
+    line-height: 1.3;
+    letter-spacing: -0.02em;
+    color: var(--text-primary-color, #1a1a1a);
+  }
+
+  .design-assistant-welcome__subtitle {
+    margin: 0;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--text-secondary-color, #6b6b6b);
+  }
+
+  .design-assistant-welcome__cards {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+
+    > li {
+      width: 100%;
+      border-radius: 0.75rem;
+    }
+  }
+
+  .design-assistant-welcome__cards:has(.design-assistant-welcome__card:hover)
+    .design-assistant-welcome__card:not(:hover) {
+    opacity: 0.62;
+    filter: saturate(0.85);
+  }
+
+  .design-assistant-welcome__cards:has(.design-assistant-welcome__card:hover)
+    .design-assistant-welcome__card:hover
+    .design-assistant-welcome__card-img {
+    filter: brightness(1.03);
+  }
+
+  /* 卡片即整张示例图（图内已含文案与样式） */
+  .design-assistant-welcome__card {
+    display: block;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    border-radius: 0.75rem;
+    background: transparent;
+    cursor: pointer;
+    line-height: 0;
+    font-size: 0;
+    /* box-shadow 随 border-radius 呈现圆角描边 */
+    box-shadow: 0 0 0 2px transparent;
+    transition: box-shadow 0.2s ease, opacity 0.2s ease, filter 0.2s ease;
+
+    &:hover {
+      z-index: 1;
+      box-shadow: 0 0 0 2px
+          color-mix(in srgb, var(--color-primary, #6965db) 55%, transparent),
+        0 10px 28px rgba(0, 0, 0, 0.12);
+    }
+
+    &:active {
+      box-shadow: 0 0 0 2px
+          color-mix(in srgb, var(--color-primary, #6965db) 40%, transparent),
+        0 4px 12px rgba(0, 0, 0, 0.08);
+    }
+
+    &:focus-visible {
+      outline: none;
+      box-shadow: 0 0 0 2px var(--color-primary, #6965db),
+        0 4px 12px rgba(0, 0, 0, 0.08);
+    }
+  }
+
+  .design-assistant-welcome__card-img {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    border-radius: 0;
+    pointer-events: none;
+    transition: filter 0.2s ease;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .design-assistant-welcome__card {
+      transition: box-shadow 0.15s ease, opacity 0.15s ease;
+    }
+  }
+}

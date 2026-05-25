@@ -1,0 +1,342 @@
+/* 画布成视频预览弹窗（播放器 UI 参照设计稿） */
+.design-assistant-canvas-video-preview {
+  --da-video-preview-accent: #3ee0cf;
+  --da-video-preview-controls-x: 20px;
+  --da-video-preview-controls-bottom: 16px;
+
+  position: fixed;
+  inset: 0;
+  z-index: var(--zIndex-design-assistant-lightbox, 10210);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  box-sizing: border-box;
+  background: rgba(15, 23, 42, 0.55);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.design-assistant-canvas-video-preview__panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: min(72rem, calc(100vw - 2rem));
+  max-width: min(92vw, 72rem);
+  max-height: min(94vh, 56rem);
+  margin: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  background: #000;
+  box-shadow:
+    0 24px 80px rgba(0, 0, 0, 0.45),
+    0 4px 20px rgba(0, 0, 0, 0.28);
+  cursor: default;
+}
+
+.design-assistant-canvas-video-preview__stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: min(68vh, 40rem);
+  max-height: min(88vh, 52rem);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #000;
+
+  > .design-assistant-canvas-video-preview__video {
+    position: relative;
+    z-index: 1;
+  }
+}
+
+/* 全屏：视频区域铺满视口，自定义控件贴底 */
+.design-assistant-canvas-video-preview__stage--fullscreen,
+.design-assistant-canvas-video-preview__stage:fullscreen,
+.design-assistant-canvas-video-preview__stage:-webkit-full-screen {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  min-height: 0;
+  background: #000;
+
+  > .design-assistant-canvas-video-preview__video {
+    flex: 1 1 auto;
+    width: 100%;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
+    min-height: 0;
+    object-fit: contain;
+  }
+
+  .design-assistant-canvas-video-preview__controls {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+  }
+
+  .design-assistant-canvas-video-preview__close {
+    display: none;
+  }
+}
+
+.design-assistant-canvas-video-preview__video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  max-height: min(88vh, 52rem);
+  min-height: min(60vh, 36rem);
+  object-fit: contain;
+  background: #000;
+}
+
+.design-assistant-canvas-video-preview__canvas-mask {
+  position: fixed;
+  z-index: calc(var(--zIndex-design-assistant-lightbox, 10210) - 1);
+  box-sizing: border-box;
+  background: #ffffff;
+  pointer-events: auto;
+}
+
+.design-assistant-canvas-video-preview__close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 4;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #ffffff;
+  cursor: pointer;
+  opacity: 0.92;
+  transition:
+    opacity 0.15s ease,
+    background-color 0.15s ease;
+
+  svg {
+    display: block;
+    width: 22px;
+    height: 22px;
+  }
+
+  &:hover {
+    opacity: 1;
+    background: rgba(255, 255, 255, 0.1);
+  }
+}
+
+/* 覆盖画面区域：z-index 高于 video、低于底部控件，点击切换播放/暂停 */
+.design-assistant-canvas-video-preview__stage-hit {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.design-assistant-canvas-video-preview__center-play {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 80px;
+  height: 80px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #ffffff;
+  cursor: pointer;
+  transform: translate(-50%, -50%);
+  transition: transform 0.12s ease, opacity 0.15s ease;
+
+  svg {
+    display: block;
+    width: 80px;
+    height: 80px;
+  }
+
+  &:hover {
+    opacity: 0.92;
+    transform: translate(-50%, -50%) scale(1.03);
+  }
+}
+
+.design-assistant-canvas-video-preview__controls {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 52px var(--da-video-preview-controls-x)
+    var(--da-video-preview-controls-bottom);
+  background: linear-gradient(
+    180deg,
+    rgba(0, 0, 0, 0) 0%,
+    rgba(0, 0, 0, 0.35) 38%,
+    rgba(0, 0, 0, 0.72) 100%
+  );
+  box-sizing: border-box;
+  pointer-events: none;
+
+  > * {
+    pointer-events: auto;
+  }
+}
+
+.design-assistant-canvas-video-preview__time-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+
+.design-assistant-canvas-video-preview__time {
+  flex: 0 0 auto;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, 0.95);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+}
+
+.design-assistant-canvas-video-preview__time--current {
+  text-align: left;
+}
+
+.design-assistant-canvas-video-preview__time--duration {
+  text-align: right;
+}
+
+.design-assistant-canvas-video-preview__track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  margin: 8px 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.32);
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+
+  &::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: -10px;
+    bottom: -10px;
+  }
+
+  &--scrubbing {
+    cursor: grabbing;
+
+    .design-assistant-canvas-video-preview__track-thumb {
+      transition: none;
+    }
+  }
+}
+
+.design-assistant-canvas-video-preview__track-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--da-video-preview-accent);
+  pointer-events: none;
+}
+
+.design-assistant-canvas-video-preview__track-thumb {
+  position: absolute;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin-left: -6px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.design-assistant-canvas-video-preview__toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  margin-top: 4px;
+}
+
+.design-assistant-canvas-video-preview__toolbar-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 20px;
+}
+
+.design-assistant-canvas-video-preview__toolbar-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 24px;
+}
+
+.design-assistant-canvas-video-preview__tool-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: #ffffff;
+  cursor: pointer;
+  opacity: 1;
+  transition:
+    opacity 0.15s ease,
+    background-color 0.15s ease;
+
+  &:hover {
+    opacity: 0.85;
+    background: rgba(255, 255, 255, 0.1);
+  }
+}
+
+.design-assistant-canvas-video-preview__tool-btn svg {
+  display: block;
+  width: 24px;
+  height: 24px;
+}

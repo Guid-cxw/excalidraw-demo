@@ -1,0 +1,135 @@
+@use "../css/variables.module" as *;
+
+.excalidraw {
+  .toast-viewport {
+    /* 避开顶部工具栏：容器上内边距 + 工具按钮高度 + 与工具栏间距 */
+    --toast-viewport-gap: 0.75rem;
+    position: fixed;
+    top: calc(
+      var(--editor-container-padding) + var(--lg-button-size) +
+        calc(2 * var(--space-factor)) + var(--toast-viewport-gap)
+    );
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: var(--zIndex-toast);
+    display: flex;
+    justify-content: center;
+    width: max-content;
+    max-width: calc(100vw - 32px);
+    pointer-events: none;
+
+    @include isMobile {
+      --toast-viewport-gap: 1rem;
+      top: calc(
+        var(--editor-container-padding) + var(--lg-button-size) +
+          calc(2 * var(--space-factor)) + var(--toast-viewport-gap) + 2.5rem
+      );
+    }
+  }
+
+  .Toast {
+    $toast-icon-size: 20px;
+
+    animation: Toast-fade-in 0.35s ease-out;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-width: 0;
+    max-width: min(520px, calc(100vw - 32px));
+    border-radius: 999px;
+    border: 1px solid transparent;
+    padding: 0.5rem 1.125rem 0.5rem 0.625rem;
+    box-shadow: 0 4px 14px rgb(0 0 0 / 12%);
+    box-sizing: border-box;
+    cursor: default;
+    pointer-events: none;
+    color: #fff;
+    font-family: var(--ui-font);
+
+    &--success {
+      background-color: #5ccf9b;
+      border-color: #4ab886;
+
+      .Toast__icon-svg {
+        color: #5ccf9b;
+      }
+    }
+
+    &--warning {
+      background-color: #ffb347;
+      border-color: #f59e0b;
+
+      .Toast__icon-svg {
+        color: #ffb347;
+      }
+    }
+
+    &--error {
+      background-color: #f87171;
+      border-color: #ef4444;
+
+      .Toast__icon-svg {
+        color: #f87171;
+      }
+    }
+
+    &--info {
+      background-color: #60a5fa;
+      border-color: #3b82f6;
+
+      .Toast__icon-svg {
+        color: #60a5fa;
+      }
+    }
+
+    &__icon {
+      display: inline-flex;
+      flex-shrink: 0;
+      align-items: center;
+      justify-content: center;
+      width: $toast-icon-size;
+      height: $toast-icon-size;
+    }
+
+    &__icon-svg {
+      display: block;
+      width: $toast-icon-size;
+      height: $toast-icon-size;
+    }
+
+    &__message {
+      font-size: 0.875rem;
+      font-weight: 500;
+      line-height: 1.35rem;
+      text-align: left;
+      white-space: pre-wrap;
+      color: #fff;
+    }
+
+    &__progress-bar {
+      margin-top: 0.35rem;
+      width: 100%;
+      height: 4px;
+      border-radius: 999px;
+      background-color: rgb(255 255 255 / 35%);
+      overflow: hidden;
+    }
+
+    &__progress-bar-fill {
+      height: 100%;
+      border-radius: inherit;
+      background-color: #fff;
+    }
+  }
+
+  @keyframes Toast-fade-in {
+    from {
+      opacity: 0;
+      transform: translateY(-8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}

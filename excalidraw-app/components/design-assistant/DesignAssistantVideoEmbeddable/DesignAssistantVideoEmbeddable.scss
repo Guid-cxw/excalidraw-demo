@@ -1,0 +1,31 @@
+/* 设计助手成视频：画布 embeddable 内原生 <video> */
+.design-assistant__canvas-embed-video-wrap {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+  /* 父级 embeddable 常为 pointer-events: none，子层需开启才能收到 hover */
+  pointer-events: auto;
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+}
+
+.design-assistant__canvas-embed-video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: transparent;
+  border: 0;
+  border-radius: inherit;
+  pointer-events: auto;
+  cursor: inherit;
+
+  /* 兜底：部分环境仍可能露出原生控件条 */
+  &::-webkit-media-controls {
+    display: none !important;
+  }
+}

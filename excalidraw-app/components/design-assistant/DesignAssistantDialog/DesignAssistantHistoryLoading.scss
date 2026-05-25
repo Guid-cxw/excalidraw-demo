@@ -1,0 +1,46 @@
+/* 切换历史会话：毛玻璃遮罩 + 居中 loading */
+.excalidraw {
+  .design-assistant__history-loading {
+    position: absolute;
+    inset: 0;
+    z-index: 10;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0 0 0.75rem 0.75rem;
+    background: color-mix(
+      in srgb,
+      var(--island-bg-color, #fff) 55%,
+      transparent
+    );
+    backdrop-filter: blur(8px);
+    pointer-events: auto;
+    animation: design-assistant-history-mask-in 0.25s ease-out both;
+  }
+
+  .design-assistant__history-loading-spinner {
+    flex-shrink: 0;
+    width: 2rem;
+    height: 2rem;
+    border: 2px solid
+      color-mix(in srgb, var(--icon-fill-color, #1e1e1e) 18%, transparent);
+    border-top-color: var(--color-primary, #6965db);
+    border-radius: 50%;
+    animation: design-assistant-history-spin 0.7s linear infinite;
+  }
+
+  @keyframes design-assistant-history-mask-in {
+    from {
+      opacity: 0;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  @keyframes design-assistant-history-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}
