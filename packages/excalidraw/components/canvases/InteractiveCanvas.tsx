@@ -209,6 +209,10 @@ const InteractiveCanvas = (props: InteractiveCanvasProps) => {
           props.appState.activeTool.type !== "laser"
             ? CURSOR_TYPE.GRAB
             : CURSOR_TYPE.AUTO,
+        // 编辑 canvas-md 时让点击穿透到下方 HTML textarea，以便定位光标
+        pointerEvents: props.appState.editingCanvasMdElementId
+          ? "none"
+          : "auto",
       }}
       width={props.appState.width * props.scale}
       height={props.appState.height * props.scale}
@@ -261,6 +265,7 @@ const getRelevantAppStateProps = (
   snapLines: appState.snapLines,
   zenModeEnabled: appState.zenModeEnabled,
   editingTextElement: appState.editingTextElement,
+  editingCanvasMdElementId: appState.editingCanvasMdElementId,
   isCropping: appState.isCropping,
   croppingElementId: appState.croppingElementId,
   searchMatches: appState.searchMatches,

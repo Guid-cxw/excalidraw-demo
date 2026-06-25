@@ -370,8 +370,9 @@ export const actionSaveToActiveFile = register({
       onExportInProgress = false;
     }
   },
-  keyTest: (event) =>
-    event.key === KEYS.S && event[KEYS.CTRL_OR_CMD] && !event.shiftKey,
+  // 隐藏保存至当前文件快捷键（Cmd+S）；取消注释即可恢复
+  // keyTest: (event) =>
+  //   event.key === KEYS.S && event[KEYS.CTRL_OR_CMD] && !event.shiftKey,
 });
 
 export const actionSaveFileToDisk = register({
@@ -425,10 +426,11 @@ export const actionSaveFileToDisk = register({
       onExportInProgress = false;
     }
   },
-  keyTest: (event) =>
-    event.key.toLowerCase() === KEYS.S &&
-    event.shiftKey &&
-    event[KEYS.CTRL_OR_CMD],
+  // 隐藏保存到本地快捷键（Cmd+Shift+S）；取消注释即可恢复
+  // keyTest: (event) =>
+  //   event.key.toLowerCase() === KEYS.S &&
+  //   event.shiftKey &&
+  //   event[KEYS.CTRL_OR_CMD],
   PanelComponent: ({ updateData }) => (
     <ToolButton
       type="button"

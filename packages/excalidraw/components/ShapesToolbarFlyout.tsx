@@ -14,6 +14,9 @@ import "./ShapesToolbarFlyout.scss";
 
 import type { AppClassProperties, AppProps, UIAppState } from "../types";
 
+/** 与「更多工具」浮层一致：sideOffset 8px + margin-top 0.375rem（见 Toolbar.scss） */
+export const TOOLBAR_HOVER_FLYOUT_SIDE_OFFSET = 8;
+
 /** 合并进同一 HoverCard 的工具（形状行 + 文本行：自由书写、橡皮） */
 const FLYOUT_TOOLBAR_VALUES = [
   "rectangle",
@@ -41,9 +44,6 @@ type FlyoutToolbarEntry = {
 };
 
 const FLYOUT_GROUP_SET = new Set<string>(FLYOUT_TOOLBAR_VALUES);
-
-/** 与 ToolPopover 中侧向偏移一致 */
-const HOVERCARD_SIDE_OFFSET = 32 / 2 + 10;
 
 function isFlyoutToolbarEntry(
   entry: ToolbarToolEntry,
@@ -127,13 +127,16 @@ function firstKeyLetter(
 }
 
 /** 与主工具栏 ToolButton 的 title / aria-keyshortcuts 文案规则对齐 */
-function getToolbarShortcutParts(entry: {
-  key: FlyoutToolbarEntry["key"];
+export function getToolbarShortcutParts(entry: {
+  key: string | readonly string[] | null | undefined;
   numericKey: string | null;
 }): { shortcut: string; keybindingLabel: string | null } {
   const letter = firstKeyLetter(entry.key);
   const nk = entry.numericKey;
-  const shortcut = letter ? `${letter} ${t("helpDialog.or")} ${nk}` : `${nk}`;
+  const shortcut =
+    letter && nk != null
+      ? `${letter} ${t("helpDialog.or")} ${nk}`
+      : letter ?? `${nk ?? ""}`;
   const keybindingLabel = nk || letter || null;
   return { shortcut, keybindingLabel };
 }
@@ -264,11 +267,7 @@ export const ShapesToolbarFlyout = ({
 
   const displayed =
     allEntries.find((e) => e.value === activeTool.type) ?? allEntries[0]!;
-  const displayedLabel = t(`toolBar.${displayed.value}`);
   const { shortcut, keybindingLabel } = getToolbarShortcutParts(displayed);
-  const triggerTitle = `${capitalizeString(displayedLabel)} — ${shortcut} · ${t(
-    "toolBar.shapeToolsFlyoutHint",
-  )}`;
   const groupActive = allEntries.some((e) => e.value === activeTool.type);
 
   return (
@@ -284,7 +283,7 @@ export const ShapesToolbarFlyout = ({
             icon={displayed.icon}
             checked={groupActive}
             name="editor-current-shape"
-            title={triggerTitle}
+            showTooltip={false}
             keyBindingLabel={keybindingLabel}
             aria-label={t("toolBar.shapeTextToolsFlyout")}
             aria-keyshortcuts={shortcut}
@@ -309,7 +308,7 @@ export const ShapesToolbarFlyout = ({
           className="ShapesToolbarFlyout-content"
           side="bottom"
           align="center"
-          sideOffset={HOVERCARD_SIDE_OFFSET}
+          sideOffset={TOOLBAR_HOVER_FLYOUT_SIDE_OFFSET}
           collisionPadding={8}
           collisionBoundary={container ?? undefined}
         >

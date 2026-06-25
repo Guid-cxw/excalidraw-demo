@@ -122,7 +122,7 @@ const DefaultMainMenu: React.FC<{
         <MainMenu.DefaultItems.Socials />
       </MainMenu.Group>
       <MainMenu.Separator />
-      <MainMenu.DefaultItems.ToggleTheme />
+      <MainMenu.DefaultItems.ToggleTheme allowSystemTheme={false} />
       <MainMenu.DefaultItems.ChangeCanvasBackground />
     </MainMenu>
   );
@@ -219,6 +219,8 @@ const LayerUI = ({
         files={files}
         actionManager={actionManager}
         onExportImage={onExportImage}
+        getImageElementCanvasFilter={app.props.getImageElementCanvasFilter}
+        prepareBinaryFilesForExport={app.props.prepareBinaryFilesForExport}
         onCloseRequest={() => setAppState({ openDialog: null })}
         name={app.getName()}
       />

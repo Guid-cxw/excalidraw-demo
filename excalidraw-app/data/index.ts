@@ -12,7 +12,6 @@ import { isInvisiblySmallElement } from "@excalidraw/element";
 import { isInitializedImageElement } from "@excalidraw/element";
 import { t } from "@excalidraw/excalidraw/i18n";
 
-import { showAppToast } from "../utils/appToast";
 import { bytesToHexString } from "@excalidraw/common";
 
 import type { UserIdleState } from "@excalidraw/common";
@@ -30,6 +29,8 @@ import type {
   SocketId,
 } from "@excalidraw/excalidraw/types";
 import type { MakeBrand } from "@excalidraw/common/utility-types";
+
+import { showAppToast } from "../lib";
 
 import {
   DELETED_ELEMENT_TIMEOUT,

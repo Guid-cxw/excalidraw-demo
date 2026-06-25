@@ -29,14 +29,18 @@ import {
   DESIGN_ASSISTANT_IMAGE_MARK,
   readDesignAssistantImageMark,
   type DesignAssistantImageMark,
-} from "../../../utils/designAssistantCanvasImage";
+} from "../../../lib";
+import {
+  isPointerInViewportRect,
+  viewportAxisAlignedBoundsFromSceneAabb,
+} from "../../../lib";
 import {
   capturePreviewPlaybackHandoff,
   getActiveCanvasEmbedVideoElement,
   setCanvasEmbedVideoPreviewElementId,
-} from "../../../utils/canvasEmbedVideoPlayback";
-import { getTopmostDesignAssistantVideoElementIdAtViewport } from "../lib/canvasVideoViewportHit";
-import { formatVideoDurationSeconds } from "../lib/formatVideoDuration";
+} from "../../../lib";
+import { getTopmostDesignAssistantVideoElementIdAtViewport } from "../../../lib";
+import { formatVideoDurationSeconds } from "../../../lib";
 import {
   DesignAssistantCanvasVideoPreviewModal,
   type DesignAssistantCanvasVideoPreviewState,
@@ -44,13 +48,15 @@ import {
 import {
   CanvasVideoHoverCornerIcon,
   CanvasVideoLabelPlayGlyphIcon,
-} from "../shared/DesignAssistantIcons";
+} from "../../icons";
+import {
+  CanvasElementMetaRow,
+  useCanvasElementTitleEdit,
+} from "../../canvas-element-meta";
 
 import "../DesignAssistantCanvasImageLabels/DesignAssistantCanvasImageLabels.scss";
 
 const LABEL_GAP_ABOVE_VIDEO_PX = 6;
-const MIN_VIEWPORT_WIDTH_FOR_DIMS_PX = 120;
-const LABEL_ROTATION_RESERVE_PX = 4;
 const VIDEO_CHROME_INSET_PX = 8;
 const VIDEO_CHROME_HOVER_BTN_PX = 28;
 /** 视口内视频短边达到此值时，角标为设计稿 1:1 尺寸 */
@@ -191,11 +197,6 @@ function computeVideoDurationChrome(
   };
 }
 
-function maxWidthNameHitBeforeRotationPx(barWidthPx: number): number {
-  const half = barWidthPx / 2;
-  return Math.max(28, half - LABEL_ROTATION_RESERVE_PX);
-}
-
 function isCornerTransformHandle(t: MaybeTransformHandleType): boolean {
   return t === "nw" || t === "ne" || t === "sw" || t === "se";
 }
@@ -209,44 +210,6 @@ function shouldHideAssistantVideoLabelsForResize(appState: AppState): boolean {
     return false;
   }
   return true;
-}
-
-function viewportAxisAlignedBoundsFromSceneAabb(
-  appState: AppState,
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-): { left: number; top: number; width: number; height: number } {
-  const tl = sceneCoordsToViewportCoords({ sceneX: x1, sceneY: y1 }, appState);
-  const tr = sceneCoordsToViewportCoords({ sceneX: x2, sceneY: y1 }, appState);
-  const pBl = sceneCoordsToViewportCoords({ sceneX: x1, sceneY: y2 }, appState);
-  const pBr = sceneCoordsToViewportCoords({ sceneX: x2, sceneY: y2 }, appState);
-  const xs = [tl.x, tr.x, pBl.x, pBr.x];
-  const ys = [tl.y, tr.y, pBl.y, pBr.y];
-  const left = Math.min(...xs);
-  const top = Math.min(...ys);
-  const width = Math.max(1, Math.max(...xs) - left);
-  const height = Math.max(1, Math.max(...ys) - top);
-  return { left, top, width, height };
-}
-
-function pointerInViewportRect(
-  clientX: number,
-  clientY: number,
-  rect: {
-    left: number;
-    top: number;
-    width: number;
-    height: number;
-  },
-): boolean {
-  return (
-    clientX >= rect.left &&
-    clientX <= rect.left + rect.width &&
-    clientY >= rect.top &&
-    clientY <= rect.top + rect.height
-  );
 }
 
 function videoHoverActionViewportRect(chrome: VideoDurationChromeLayout): {
@@ -276,7 +239,7 @@ function pointerOverVideoHoverSurface(
   chrome: VideoDurationChromeLayout,
 ): boolean {
   if (
-    pointerInViewportRect(clientX, clientY, {
+    isPointerInViewportRect(clientX, clientY, {
       left: chrome.imageMaskLeft,
       top: chrome.imageMaskTop,
       width: chrome.imageMaskWidth,
@@ -285,7 +248,7 @@ function pointerOverVideoHoverSurface(
   ) {
     return true;
   }
-  return pointerInViewportRect(
+  return isPointerInViewportRect(
     clientX,
     clientY,
     videoHoverActionViewportRect(chrome),
@@ -456,11 +419,67 @@ export const DesignAssistantCanvasVideoLabels: FC<{
   const [portalThemeDark, setPortalThemeDark] = useState(false);
   const durationChromesRef = useRef<VideoDurationChromeLayout[]>([]);
   durationChromesRef.current = durationChromes;
-  const [editingTitle, setEditingTitle] = useState(false);
-  const [draftTitle, setDraftTitle] = useState("");
-  const titleInputRef = useRef<HTMLInputElement | null>(null);
   const editingElementIdRef = useRef<string | null>(null);
-  const skipBlurCommitRef = useRef(false);
+
+  const {
+    editingTitle,
+    draftTitle,
+    setDraftTitle,
+    titleInputRef,
+    skipBlurCommitRef,
+    beginTitleEdit: beginTitleEditBase,
+    commitTitle,
+    cancelTitleEdit: cancelTitleEditBase,
+    exitTitleEdit,
+  } = useCanvasElementTitleEdit({
+    title: layout?.title ?? "",
+    active: layout != null,
+    onCommit: (nextTitle) => {
+      const api = excalidrawAPI;
+      const targetId = editingElementIdRef.current;
+      if (!api || api.isDestroyed || !targetId) {
+        return;
+      }
+      const el = api
+        .getSceneElements()
+        .find(
+          (e) =>
+            e.id === targetId &&
+            !e.isDeleted &&
+            isDesignAssistantEmbeddableVideoElement(e),
+        );
+      if (el && el.type === "embeddable") {
+        const prevCustom =
+          el.customData && typeof el.customData === "object"
+            ? { ...el.customData }
+            : {};
+        const prevMark = readDesignAssistantImageMark(el.customData);
+        api.mutateElement(el as ExcalidrawEmbeddableElement, {
+          customData: {
+            ...prevCustom,
+            [DESIGN_ASSISTANT_IMAGE_MARK]: buildVideoMarkWithTitle(
+              prevMark,
+              nextTitle.trim(),
+            ),
+          },
+        });
+      }
+      editingElementIdRef.current = null;
+    },
+  });
+
+  const beginTitleEdit = useCallback(() => {
+    if (!layout) {
+      return;
+    }
+    editingElementIdRef.current = layout.elementId;
+    beginTitleEditBase();
+  }, [beginTitleEditBase, layout]);
+
+  const cancelTitleEdit = useCallback(() => {
+    cancelTitleEditBase();
+    editingElementIdRef.current = null;
+  }, [cancelTitleEditBase]);
 
   const refresh = useCallback(() => {
     const api = excalidrawAPI;
@@ -543,7 +562,7 @@ export const DesignAssistantCanvasVideoLabels: FC<{
     }
 
     if (!next) {
-      setEditingTitle(false);
+      exitTitleEdit();
       editingElementIdRef.current = null;
       return;
     }
@@ -552,61 +571,10 @@ export const DesignAssistantCanvasVideoLabels: FC<{
       editingElementIdRef.current != null &&
       next.elementId !== editingElementIdRef.current
     ) {
-      setEditingTitle(false);
+      exitTitleEdit();
       editingElementIdRef.current = null;
     }
-  }, [excalidrawAPI]);
-
-  const commitTitle = useCallback(() => {
-    const api = excalidrawAPI;
-    const targetId = editingElementIdRef.current;
-    if (!api || api.isDestroyed || !targetId) {
-      setEditingTitle(false);
-      editingElementIdRef.current = null;
-      return;
-    }
-    const el = api
-      .getSceneElements()
-      .find(
-        (e) =>
-          e.id === targetId &&
-          !e.isDeleted &&
-          isDesignAssistantEmbeddableVideoElement(e),
-      );
-    if (el && el.type === "embeddable") {
-      const prevCustom =
-        el.customData && typeof el.customData === "object"
-          ? { ...el.customData }
-          : {};
-      const prevMark = readDesignAssistantImageMark(el.customData);
-      api.mutateElement(el as ExcalidrawEmbeddableElement, {
-        customData: {
-          ...prevCustom,
-          [DESIGN_ASSISTANT_IMAGE_MARK]: buildVideoMarkWithTitle(
-            prevMark,
-            draftTitle.trim(),
-          ),
-        },
-      });
-    }
-    setEditingTitle(false);
-    editingElementIdRef.current = null;
-  }, [draftTitle, excalidrawAPI]);
-
-  const cancelTitleEdit = useCallback(() => {
-    skipBlurCommitRef.current = true;
-    setEditingTitle(false);
-    editingElementIdRef.current = null;
-  }, []);
-
-  const beginTitleEdit = useCallback(() => {
-    if (!layout) {
-      return;
-    }
-    editingElementIdRef.current = layout.elementId;
-    setDraftTitle(layout.title);
-    setEditingTitle(true);
-  }, [layout]);
+  }, [excalidrawAPI, exitTitleEdit]);
 
   const openVideoPreview = useCallback(
     (elementId: string) => {
@@ -660,18 +628,6 @@ export const DesignAssistantCanvasVideoLabels: FC<{
     refresh();
   }, [refresh]);
 
-  useLayoutEffect(() => {
-    if (!editingTitle) {
-      return;
-    }
-    const input = titleInputRef.current;
-    if (!input) {
-      return;
-    }
-    input.focus();
-    input.select();
-  }, [editingTitle]);
-
   useEffect(() => {
     const api = excalidrawAPI;
     if (!api || api.isDestroyed) {
@@ -693,9 +649,11 @@ export const DesignAssistantCanvasVideoLabels: FC<{
     };
   }, [excalidrawAPI, refresh]);
 
+  const hasDurationChromes = durationChromes.length > 0;
+
   useEffect(() => {
-    if (durationChromes.length === 0) {
-      setHoveredVideoElementId(null);
+    if (!hasDurationChromes) {
+      setHoveredVideoElementId((prev) => (prev === null ? prev : null));
       return;
     }
     const onPointerMove = (e: PointerEvent) => {
@@ -711,36 +669,26 @@ export const DesignAssistantCanvasVideoLabels: FC<{
       setHoveredVideoElementId((prev) => (prev === hitId ? prev : hitId));
     };
     const clearHover = () => {
-      setHoveredVideoElementId(null);
+      setHoveredVideoElementId((prev) => (prev === null ? prev : null));
     };
     window.addEventListener("pointermove", onPointerMove, { passive: true });
     window.addEventListener("blur", clearHover);
     return () => {
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("blur", clearHover);
-      setHoveredVideoElementId(null);
     };
-  }, [durationChromes]);
+  }, [hasDurationChromes]);
 
   if (!layout && durationChromes.length === 0 && !videoPreview) {
     return null;
   }
 
-  const displayTitle = layout?.title.trim() ?? "";
-  const showDims =
-    layout != null &&
-    layout.width >= MIN_VIEWPORT_WIDTH_FOR_DIMS_PX &&
-    !editingTitle;
-  const nameHitMaxPx = layout
-    ? maxWidthNameHitBeforeRotationPx(layout.width)
-    : 0;
-
+  const displayTitle = layout?.title ?? "";
   const rootStyle = layout
     ? ({
         left: layout.left,
         top: layout.top,
         width: layout.width,
-        "--da-name-hit-max": `${nameHitMaxPx}px`,
       } as CSSProperties)
     : undefined;
 
@@ -771,77 +719,27 @@ export const DesignAssistantCanvasVideoLabels: FC<{
         <div
           className={`design-assistant-canvas-image-labels design-assistant-canvas-image-labels--video${
             portalThemeDark ? " theme--dark" : ""
-          }${
-            editingTitle
-              ? " design-assistant-canvas-image-labels--editing-title"
-              : ""
-          }${showDims ? "" : " design-assistant-canvas-image-labels--no-dims"}`}
+          }`}
           style={rootStyle}
           data-design-assistant-video-labels
         >
-          <div className="design-assistant-canvas-image-labels__meta-row">
-            <div className="design-assistant-canvas-image-labels__left">
-              {editingTitle ? (
-                <>
-                  <CanvasVideoLabelPlayGlyphIcon />
-                  <div className="design-assistant-canvas-image-labels__title-input-wrap">
-                    <input
-                      ref={titleInputRef}
-                      type="text"
-                      className="design-assistant-canvas-image-labels__title-input"
-                      value={draftTitle}
-                      aria-label="视频名称"
-                      onChange={(e) => setDraftTitle(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          commitTitle();
-                        } else if (e.key === "Escape") {
-                          e.preventDefault();
-                          cancelTitleEdit();
-                        }
-                      }}
-                      onBlur={() => {
-                        if (skipBlurCommitRef.current) {
-                          skipBlurCommitRef.current = false;
-                          return;
-                        }
-                        commitTitle();
-                      }}
-                      onClick={(e) => e.stopPropagation()}
-                      onPointerDown={(e) => e.stopPropagation()}
-                    />
-                  </div>
-                </>
-              ) : (
-                <div
-                  className="design-assistant-canvas-image-labels__name-hit"
-                  onDoubleClick={(e) => {
-                    e.stopPropagation();
-                    e.preventDefault();
-                    beginTitleEdit();
-                  }}
-                  onPointerDown={(e) => e.stopPropagation()}
-                >
-                  <CanvasVideoLabelPlayGlyphIcon />
-                  <span
-                    className={`design-assistant-canvas-image-labels__title${
-                      !displayTitle
-                        ? " design-assistant-canvas-image-labels__title--placeholder"
-                        : ""
-                    }`}
-                  >
-                    {displayTitle || "双击编辑名称"}
-                  </span>
-                </div>
-              )}
-            </div>
-            {showDims ? (
-              <span className="design-assistant-canvas-image-labels__dims">
-                {layout.dimW} × {layout.dimH}
-              </span>
-            ) : null}
-          </div>
+          <CanvasElementMetaRow
+            icon={<CanvasVideoLabelPlayGlyphIcon />}
+            displayTitle={displayTitle}
+            dimW={layout.dimW}
+            dimH={layout.dimH}
+            viewportBarWidth={layout.width}
+            editingTitle={editingTitle}
+            draftTitle={draftTitle}
+            onDraftTitleChange={setDraftTitle}
+            titleInputRef={titleInputRef}
+            onCommitTitle={commitTitle}
+            onCancelTitleEdit={cancelTitleEdit}
+            onBeginTitleEdit={beginTitleEdit}
+            skipBlurCommitRef={skipBlurCommitRef}
+            titleAriaLabel="视频名称"
+            themeDark={portalThemeDark}
+          />
         </div>
       ) : null}
       {videoPreview ? (

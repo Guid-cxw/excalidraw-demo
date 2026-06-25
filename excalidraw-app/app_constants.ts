@@ -1,5 +1,10 @@
 // time constants (ms)
+/** 首页新建项目的初始缩放（0.2 = 20%） */
+export const CANVAS_INITIAL_ZOOM = 0.2;
+
 export const SAVE_TO_LOCAL_STORAGE_TIMEOUT = 300;
+/** 画布同步服务端（较本地 IDB 更疏，避免占位动画等触发连发） */
+export const HB_PROJECT_SCENE_SYNC_TIMEOUT = 2000;
 export const INITIAL_SCENE_UPDATE_TIMEOUT = 5000;
 export const FILE_UPLOAD_TIMEOUT = 300;
 export const LOAD_IMAGES_TIMEOUT = 500;
@@ -48,11 +53,23 @@ export const STORAGE_KEYS = {
   IDB_LIBRARY: "excalidraw-library",
   IDB_TTD_CHATS: "excalidraw-ttd-chats",
 
-  /** @deprecated 历史键名；v1 鉴权凭证见请求头 `k_key`，本地存储键为 `LOCAL_STORAGE_APP_V1_API_KEY` */
-  LOCAL_STORAGE_API_MOUSE_ID: "excalidraw-app-api-mouse-id",
-
-  /** 应用内配置的 v1 API Key（设计助手等） */
+  /** 已绑定 API Key 的脱敏展示值（鉴权由 Bearer token 承担） */
   LOCAL_STORAGE_APP_V1_API_KEY: "excalidraw-app-v1-api-key",
+
+  /** 手机号登录后缓存的 access token（请求头 Authorization） */
+  LOCAL_STORAGE_APP_V1_AUTH_TOKEN: "excalidraw-app-v1-auth-token",
+
+  /** 手机号登录后缓存的 refresh token（用于刷新 access token） */
+  LOCAL_STORAGE_APP_V1_REFRESH_TOKEN: "excalidraw-app-v1-refresh-token",
+
+  /** 手机号登录后缓存的 token 类型（如 Bearer） */
+  LOCAL_STORAGE_APP_V1_AUTH_TOKEN_TYPE: "excalidraw-app-v1-auth-token-type",
+
+  /** 短信登录后缓存的手机号（个人中心展示） */
+  LOCAL_STORAGE_APP_V1_USER_PHONE: "excalidraw-app-v1-user-phone",
+
+  /** 当前活跃本地项目 id */
+  LOCAL_STORAGE_ACTIVE_PROJECT_ID: "excalidraw-active-project-id",
 
   // do not use apart from migrations
   __LEGACY_LOCAL_STORAGE_LIBRARY: "excalidraw-library",

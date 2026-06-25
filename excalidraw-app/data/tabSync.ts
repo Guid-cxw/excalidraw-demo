@@ -14,6 +14,16 @@ export const isBrowserStorageStateNewer = (type: BrowserStateTypes) => {
   return storageTimestamp > LOCAL_STATE_VERSIONS[type];
 };
 
+/** 将本标签页已知的存储版本对齐到 localStorage，避免重复触发同步 */
+export const acknowledgeBrowserStorageVersion = (type: BrowserStateTypes) => {
+  try {
+    const storageTimestamp = JSON.parse(localStorage.getItem(type) || "-1");
+    LOCAL_STATE_VERSIONS[type] = storageTimestamp;
+  } catch (error) {
+    console.error("error while acknowledging browser state version", error);
+  }
+};
+
 export const updateBrowserStateVersion = (type: BrowserStateTypes) => {
   const timestamp = Date.now();
   try {

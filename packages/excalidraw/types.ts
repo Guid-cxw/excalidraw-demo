@@ -33,6 +33,7 @@ import type {
   ExcalidrawNonSelectionElement,
   BindMode,
   ExcalidrawTextElement,
+  ExcalidrawImageElement,
 } from "@excalidraw/element/types";
 
 import type {
@@ -60,11 +61,11 @@ import type { ImportedDataState } from "./data/types";
 
 import type { Language } from "./i18n";
 import type { ToastVariant } from "./components/toastUtils";
-
-export type { ToastVariant } from "./components/toastUtils";
 import type { isOverScrollBars } from "./scene/scrollbars";
 import type React from "react";
 import type { JSX } from "react";
+
+export type { ToastVariant } from "./components/toastUtils";
 
 export type { App };
 
@@ -236,6 +237,7 @@ export type InteractiveCanvasAppState = Readonly<
     snapLines: AppState["snapLines"];
     zenModeEnabled: AppState["zenModeEnabled"];
     editingTextElement: AppState["editingTextElement"];
+    editingCanvasMdElementId: AppState["editingCanvasMdElementId"];
     // Cropping
     isCropping: AppState["isCropping"];
     croppingElementId: AppState["croppingElementId"];
@@ -339,6 +341,8 @@ export interface AppState {
    * set when a new text is created or when an existing text is being edited
    */
   editingTextElement: ExcalidrawTextElement | null;
+  /** 画布 MD 块 HTML 编辑态（用于隐藏与 HTML 叠层的 canvas 选区描边） */
+  editingCanvasMdElementId: string | null;
   activeTool: {
     /**
      * indicates a previous tool we should revert back to if we deselect the
@@ -582,6 +586,7 @@ export interface ExcalidrawProps {
     appState: AppState,
     files: BinaryFiles,
   ) => void;
+  onThemeChange?: (theme: Theme | "system") => void;
   /**
    * note: only subscribes if the props.onIncrement is defined on initial render
    */
@@ -703,6 +708,38 @@ export interface ExcalidrawProps {
     element: NonDeleted<ExcalidrawEmbeddableElement>,
     appState: AppState,
   ) => JSX.Element | null;
+  /** 主工具栏附加控件（插入在形状工具与 frame 之间） */
+  renderToolbarAddon?: () => JSX.Element | null;
+  /** 主工具栏附加控件（插入在「更多工具」之前） */
+  renderBeforeExtraTools?: () => JSX.Element | null;
+  /** 主工具栏下方 HintViewer 自定义提示（返回含 `<kbd>` 的 HTML 字符串） */
+  getToolbarHint?: (
+    appState: UIAppState,
+    app: AppClassProperties,
+  ) => string | null | string[];
+  /**
+   * 画布双击已选中图元时回调；返回 `true` 表示已处理（不再走默认逻辑）。
+   * 用于 MD 文本块等 HTML 叠层在 interactive canvas 之下、无法直接接收双击的场景。
+   */
+  onElementDoubleClick?: (
+    element: NonDeletedExcalidrawElement,
+    appState: AppState,
+  ) => boolean;
+  /** 当前处于 HTML 叠层编辑态的 embeddable id（如画布 MD 块） */
+  getEditingEmbeddableElementId?: () => string | null;
+  /** 画布图片实时滤镜（CSS filter 语法），用于调整预览等 */
+  getImageElementCanvasFilter?: (
+    element: ExcalidrawImageElement,
+  ) => string | null;
+  /** 为 true 时禁止对该图片进入裁剪（双击 / Enter / 工具栏裁剪） */
+  isImageCropDisabled?: (element: ExcalidrawImageElement) => boolean;
+  /** 导出 PNG/复制前预处理 files（如将调整参数烘焙进位图） */
+  prepareBinaryFilesForExport?: (
+    elements: readonly ExcalidrawElement[],
+    files: BinaryFiles,
+  ) => Promise<
+    import("./data/imageCanvasFilters").PrepareBinaryFilesForExportResult
+  >;
   aiEnabled?: boolean;
   showDeprecatedFonts?: boolean;
   renderScrollbars?: boolean;
@@ -771,6 +808,11 @@ export type CanvasActions = Partial<{
   export: false | ExportOpts;
   loadScene: boolean;
   saveToActiveFile: boolean;
+  /**
+   * defaults to true if `props.theme` is omitted or `props.onThemeChange`
+   * is supplied (at which point the theme is considered as host-app controlled),
+   * else default to false
+   * */
   toggleTheme: boolean | null;
   saveAsImage: boolean;
 }>;

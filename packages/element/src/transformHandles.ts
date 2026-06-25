@@ -20,6 +20,7 @@ import {
   isFrameLikeElement,
   isImageElement,
   isLinearElement,
+  isQinghuiCanvasMdEmbeddableElement,
 } from "./typeChecks";
 
 import type {
@@ -312,12 +313,13 @@ export const getTransformHandles = (
   }
   const tightTransformHandles =
     isImageElement(element) ||
-    isDesignAssistantEmbeddableVideoElement(element);
+    isDesignAssistantEmbeddableVideoElement(element) ||
+    isQinghuiCanvasMdEmbeddableElement(element);
   const margin = isLinearElement(element)
     ? DEFAULT_TRANSFORM_HANDLE_SPACING + 8
     : tightTransformHandles
-      ? 0
-      : DEFAULT_TRANSFORM_HANDLE_SPACING;
+    ? 0
+    : DEFAULT_TRANSFORM_HANDLE_SPACING;
   return getTransformHandlesFromCoords(
     getElementAbsoluteCoords(element, elementsMap, true),
     element.angle,

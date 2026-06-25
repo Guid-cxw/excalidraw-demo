@@ -1,0 +1,29 @@
+.canvas-image-generator-overlay {
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC",
+    "Microsoft YaHei", sans-serif;
+  pointer-events: none;
+}
+
+.canvas-image-generator-composer-shell {
+  display: block;
+  box-sizing: border-box;
+}
+
+.canvas-image-generator-composer-root {
+  pointer-events: auto;
+}
+
+.canvas-image-generator-composer {
+  width: 100%;
+}
+
+.canvas-image-generator-composer__gen-config {
+  flex-shrink: 0;
+}
+
+.excalidraw.theme--dark .canvas-image-generator-composer {
+  color: #f2f2f7;
+}

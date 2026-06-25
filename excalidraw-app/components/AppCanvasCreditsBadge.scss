@@ -1,0 +1,48 @@
+.excalidraw {
+  --app-canvas-credits-slide-duration: 0.28s;
+
+  .design-assistant-top-right-cluster {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-shrink: 0;
+  }
+
+  &.app-canvas-credits-badge-portal {
+    pointer-events: none;
+
+    .app-credits-badge.app-canvas-credits-badge--floating {
+      pointer-events: auto;
+    }
+  }
+
+  .app-credits-badge.app-canvas-credits-badge--floating {
+    position: fixed;
+    z-index: var(--zIndex-design-assistant-mount);
+    top: var(--app-canvas-credits-anchor-top);
+    right: var(--app-canvas-credits-anchor-right);
+    transform: translateX(0);
+  }
+
+  .app-credits-badge.app-canvas-credits-badge--slide-active {
+    transition: transform var(--app-canvas-credits-slide-duration) linear;
+  }
+
+  .app-credits-badge.app-canvas-credits-badge--slide-expanded {
+    transform: translateX(var(--app-canvas-credits-slide-delta));
+  }
+
+  .app-credits-badge.app-canvas-credits-badge--animations-disabled {
+    transition: none;
+  }
+
+  .app-canvas-credits-badge-portal .home-entry-user-center {
+    z-index: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .app-credits-badge.app-canvas-credits-badge--slide-active {
+      transition: none;
+    }
+  }
+}

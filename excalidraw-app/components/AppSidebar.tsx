@@ -12,7 +12,7 @@ export const AppSidebar = () => {
   const { theme, openSidebar } = useUIAppState();
 
   return (
-    <DefaultSidebar>
+    <DefaultSidebar className="app-sidebar--dock-left">
       <DefaultSidebar.TabTriggers>
         {/* 默认侧边栏顶栏「搜索」与「素材库」右侧：评论（气泡图标）→ 打开 Excalidraw+ 评论功能推广页 */}
         <Sidebar.TabTrigger

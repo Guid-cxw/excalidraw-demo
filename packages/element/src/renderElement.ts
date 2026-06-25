@@ -89,6 +89,19 @@ const isPendingImageElement = (
   isInitializedImageElement(element) &&
   !renderConfig.imageCache.has(element.fileId);
 
+const getImageDrawCanvasFilter = (
+  element: ExcalidrawImageElement,
+  renderConfig: StaticCanvasRenderConfig,
+  themeFilter: string | null,
+): string | undefined => {
+  const adjustFilter =
+    renderConfig.getImageElementCanvasFilter?.(element) ?? null;
+  const parts = [themeFilter, adjustFilter].filter((part): part is string =>
+    Boolean(part),
+  );
+  return parts.length > 0 ? parts.join(" ") : undefined;
+};
+
 const getCanvasPadding = (element: ExcalidrawElement) => {
   switch (element.type) {
     case "freedraw":
@@ -435,10 +448,10 @@ const drawElementOnCanvas = (
 
       for (const shape of shapes) {
         if (typeof shape === "string") {
-          context.fillStyle =
-            renderConfig.theme === THEME.DARK
-              ? applyDarkModeFilter(element.strokeColor)
-              : element.strokeColor;
+          context.fillStyle = applyDarkModeFilter(
+            element.strokeColor,
+            renderConfig.theme === THEME.DARK,
+          );
           context.fill(new Path2D(shape));
         } else {
           rc.draw(shape);
@@ -534,8 +547,13 @@ const drawElementOnCanvas = (
             );
           }
         } else {
-          if (shouldInvertImage) {
-            context.filter = DARK_THEME_FILTER;
+          const imageFilter = getImageDrawCanvasFilter(
+            element,
+            renderConfig,
+            shouldInvertImage ? DARK_THEME_FILTER : null,
+          );
+          if (imageFilter) {
+            context.filter = imageFilter;
           }
 
           context.drawImage(
@@ -549,6 +567,10 @@ const drawElementOnCanvas = (
             element.width,
             element.height,
           );
+
+          if (imageFilter) {
+            context.filter = "none";
+          }
         }
       } else {
         drawImagePlaceholder(element, context, renderConfig.theme);
@@ -568,10 +590,10 @@ const drawElementOnCanvas = (
         context.canvas.setAttribute("dir", rtl ? "rtl" : "ltr");
         context.save();
         context.font = getFontString(element);
-        context.fillStyle =
-          renderConfig.theme === THEME.DARK
-            ? applyDarkModeFilter(element.strokeColor)
-            : element.strokeColor;
+        context.fillStyle = applyDarkModeFilter(
+          element.strokeColor,
+          renderConfig.theme === THEME.DARK,
+        );
         context.textAlign = element.textAlign as CanvasTextAlign;
 
         // Canvas does not support multiline text by default
@@ -719,17 +741,22 @@ const drawElementFromCanvas = (
     context.rotate(element.angle);
 
     if (
-      "scale" in elementWithCanvas.element &&
+      isImageElement(element) &&
       !isPendingImageElement(element, renderConfig)
     ) {
-      context.scale(
-        elementWithCanvas.element.scale[0],
-        elementWithCanvas.element.scale[1],
-      );
+      const [scaleX, scaleY] = element.scale ?? [1, 1];
+      context.scale(scaleX, scaleY);
     }
 
     // revert afterwards we don't have account for it during drawing
     context.translate(-cx, -cy);
+
+    const imageCanvasFilter = isImageElement(element)
+      ? getImageDrawCanvasFilter(element, renderConfig, null)
+      : undefined;
+    if (imageCanvasFilter) {
+      context.filter = imageCanvasFilter;
+    }
 
     context.drawImage(
       elementWithCanvas.canvas!,
@@ -740,6 +767,10 @@ const drawElementFromCanvas = (
       elementWithCanvas.canvas!.width / elementWithCanvas.scale,
       elementWithCanvas.canvas!.height / elementWithCanvas.scale,
     );
+
+    if (imageCanvasFilter) {
+      context.filter = "none";
+    }
 
     if (
       import.meta.env.VITE_APP_DEBUG_ENABLE_TEXT_CONTAINER_BOUNDING_BOX ===
@@ -824,10 +855,10 @@ export const renderElement = (
         context.fillStyle = "rgba(0, 0, 200, 0.04)";
 
         context.lineWidth = FRAME_STYLE.strokeWidth / appState.zoom.value;
-        context.strokeStyle =
-          appState.theme === THEME.DARK
-            ? applyDarkModeFilter(FRAME_STYLE.strokeColor)
-            : FRAME_STYLE.strokeColor;
+        context.strokeStyle = applyDarkModeFilter(
+          FRAME_STYLE.strokeColor,
+          appState.theme === THEME.DARK,
+        );
 
         // TODO change later to only affect AI frames
         if (isMagicFrameElement(element)) {
@@ -988,7 +1019,8 @@ export const renderElement = (
 
           if (element.type === "image") {
             // note: scale must be applied *after* rotating
-            context.scale(element.scale[0], element.scale[1]);
+            const [scaleX, scaleY] = element.scale ?? [1, 1];
+            context.scale(scaleX, scaleY);
           }
 
           context.translate(-shiftX, -shiftY);

@@ -1,8 +1,10 @@
 import clsx from "clsx";
+import { useRef } from "react";
 
 import "./ToolIcon.scss";
 
 import { LockedIcon, UnlockedIcon } from "./icons";
+import { instantTooltipPointerHandlers, useInstantTooltipAnchorCleanup } from "./Tooltip";
 
 import type { ToolButtonSize } from "./ToolButton";
 
@@ -22,8 +24,14 @@ const ICONS = {
 };
 
 export const LockButton = (props: LockIconProps) => {
+  const title = `${props.title} — Q`;
+  const labelRef = useRef<HTMLLabelElement>(null);
+
+  useInstantTooltipAnchorCleanup(labelRef);
+
   return (
     <label
+      ref={labelRef}
       className={clsx(
         "ToolIcon ToolIcon__lock",
         `ToolIcon_size_${DEFAULT_SIZE}`,
@@ -31,7 +39,7 @@ export const LockButton = (props: LockIconProps) => {
           "is-mobile": props.isMobile,
         },
       )}
-      title={`${props.title} — Q`}
+      {...instantTooltipPointerHandlers(title)}
     >
       <input
         className="ToolIcon_type_checkbox"

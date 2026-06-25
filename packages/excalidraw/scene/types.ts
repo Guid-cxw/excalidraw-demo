@@ -1,6 +1,7 @@
 import type { UserIdleState, EditorInterface } from "@excalidraw/common";
 import type {
   ExcalidrawElement,
+  ExcalidrawImageElement,
   NonDeletedElementsMap,
   NonDeletedExcalidrawElement,
   NonDeletedSceneElementsMap,
@@ -37,6 +38,10 @@ export type StaticCanvasRenderConfig = {
   elementsPendingErasure: ElementsPendingErasure;
   pendingFlowchartNodes: PendingExcalidrawElements | null;
   theme: AppState["theme"];
+  /** 画布图片绘制前应用的 CSS filter（如设计助手调整预览） */
+  getImageElementCanvasFilter?: (
+    element: ExcalidrawImageElement,
+  ) => string | null;
 };
 
 export type SVGRenderConfig = {

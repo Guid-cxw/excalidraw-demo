@@ -29,6 +29,7 @@ import type {
 } from "@excalidraw/excalidraw/types";
 
 import {
+  formatV1RequestError,
   postChatStreamKjgn,
   postChatStreamKjgnEditText,
   uploadSimpleImage,
@@ -39,23 +40,49 @@ import {
   type DesignAssistantImageMark,
   computeDesignAssistantSceneFrameBesideElement,
   insertDesignAssistantGeneratingPlaceholder,
+  isCanvasGeneratorCompletedImageElement,
+  isCanvasGeneratorImageElement,
   isDesignAssistantGeneratingPlaceholder,
+  isImageCropBlockedForCanvasElement,
+  readDesignAssistantImageMark,
   readImageElementSceneFrame,
   removeDesignAssistantCanvasPlaceholder,
   replaceDesignAssistantCanvasImageFromDataUrl,
-} from "../../../utils/designAssistantCanvasImage";
-import { triggerAnchorDownload } from "../../../utils/appClientUtils";
+  resolveHbProjectIdForApi,
+  resolveImageElementNaturalPixelSize,
+  resolveImageElementNaturalPixelSizeAsync,
+} from "../../../lib";
+import { triggerAnchorDownload } from "../../../lib";
+import {
+  applyDesignAssistantImageAdjustToElement,
+  getDesignAssistantImageExportDataUrl,
+  readDesignAssistantImageAdjust,
+} from "../../../lib";
 
+import {
+  useCloseOnPointerDownOutside,
+  ComposerCreditCostBadge,
+} from "../../composer";
 import { useFlowMenuBelowAnchor } from "../hooks/useFlowMenuBelowAnchor";
 import {
-  buildHdUpscaleKjgnQuestion,
-  buildKjgnApplyEditQuestion,
+  isPointerInViewportRect,
+  viewportAxisAlignedBoundsFromSceneAabb,
+} from "../../../lib";
+import { designAssistantCanvasStacking } from "../../../lib";
+import { ImageAdjustPanel } from "../ImageAdjustPanel";
+import {
+  computeImageAdjustPanelFixedStyle,
+  createDefaultImageAdjustValues,
+  type ImageAdjustValues,
+} from "../../../lib/design-assistant/imageAdjustPanel";
+import {
   computeExpandTargetFrameSizeContainingImage,
-  computeHdUpscaleSquareOutput,
+  computeHdUpscalePlaceholderDisplaySize,
   EXPAND_ASPECT_SHAPE_CLASS,
   EXPAND_IMAGE_ASPECT_OPTIONS,
   flowMenuPortalFixedStyle,
-  getHdUpscalePresetDef,
+  getKjgnActionCreditCost,
+  getKjgnHdUpscaleCreditCost,
   KJGN_EXPAND_IMAGE_ID,
   KJGN_EXPAND_IMAGE_PROGRESS_OVERLAY_MESSAGE,
   KJGN_EXPAND_IMAGE_QUESTION,
@@ -68,20 +95,29 @@ import {
   type HdUpscalePresetKey,
   type KjgnEditTextGroup2SessionRow,
   type KjgnToolbarActionConfig,
-} from "../lib/generationOptions";
-import { AssistantImageToolbarFlowHint } from "../shared/AssistantImageToolbarFlowHint";
+  assistantImageToolbarFlowHintAtom,
+  resolveAssistantImageToolbarFlowHint,
+} from "../../../lib";
+import { useSetAtom } from "../../../app-jotai";
 import {
   AspectRatioShapeIcon,
   CanvasImageLabelEditTextRowResetIcon,
   CanvasImageLabelEditTextRowTrashIcon,
   CanvasImageLabelGlyphIcon,
+  CanvasImageLabelToolbarAdjustIcon,
   CanvasImageLabelToolbarCropIcon,
   CanvasImageLabelToolbarDownloadIcon,
   CanvasImageLabelToolbarEditTextIcon,
   CanvasImageLabelToolbarExpandIcon,
   CanvasImageLabelToolbarHdUpscaleIcon,
   CanvasImageLabelToolbarRemoveBgIcon,
-} from "../shared/DesignAssistantIcons";
+  MenuCheckIcon,
+  ToolbarChevronDownIcon,
+} from "../../icons";
+import {
+  CanvasElementMetaRow,
+  useCanvasElementTitleEdit,
+} from "../../canvas-element-meta";
 
 import "./DesignAssistantCanvasImageLabels.scss";
 
@@ -90,21 +126,21 @@ const KJGN_TOOLBAR_ACTIONS: readonly KjgnToolbarActionConfig[] = [
     id: "1",
     question: "变高清",
     label: "变高清",
-    busyMessage: "图片高清中…",
+    busyMessage: "图片高清中...",
     Icon: CanvasImageLabelToolbarHdUpscaleIcon,
   },
   {
     id: "2",
     question: "去背景",
     label: "移除背景",
-    busyMessage: "移除背景中…",
+    busyMessage: "移除背景中...",
     Icon: CanvasImageLabelToolbarRemoveBgIcon,
   },
   {
     id: "3",
     question: "编辑文字",
     label: "编辑文字",
-    busyMessage: "文字提取中…",
+    busyMessage: "文字提取中...",
     Icon: CanvasImageLabelToolbarEditTextIcon,
   },
   {
@@ -115,6 +151,12 @@ const KJGN_TOOLBAR_ACTIONS: readonly KjgnToolbarActionConfig[] = [
     Icon: CanvasImageLabelToolbarExpandIcon,
   },
   {
+    id: "adjust",
+    question: "",
+    label: "调整",
+    Icon: CanvasImageLabelToolbarAdjustIcon,
+  },
+  {
     id: "crop",
     question: "",
     label: "裁剪图片",
@@ -122,6 +164,12 @@ const KJGN_TOOLBAR_ACTIONS: readonly KjgnToolbarActionConfig[] = [
     nativeCropOnly: true,
   },
 ];
+
+const KJGN_EDIT_TEXT_APPLY_CREDIT_COST = getKjgnActionCreditCost(
+  KJGN_APPLY_EDIT_TEXT_ID,
+)!;
+const KJGN_EXPAND_IMAGE_CREDIT_COST =
+  getKjgnActionCreditCost(KJGN_EXPAND_IMAGE_ID)!;
 
 const kjgnEditTextGroup2SessionCache = new Map<
   string,
@@ -193,23 +241,11 @@ function focusCanvasAssistantImage(
 /** 标签行底边与选区顶边之间的空隙（设计图约 4–8px） */
 const LABEL_GAP_ABOVE_IMAGE_PX = 6;
 
-/** 选区在视口中的宽度小于此值时隐藏尺寸，仅展示名称 */
-const MIN_VIEWPORT_WIDTH_FOR_DIMS_PX = 120;
-
 /** `appState.zoom.value` ≥ 此值视为画布 100% 及以上；低于 100% 时工具栏不收字，便于缩小画布后仍保持完整条带 */
 const TOOLBAR_ZOOM_STABLE_AT = 1;
 
 /** 视口选区宽度小于此值且 zoom ≥ 100% 时工具栏仅显示图标、隐藏文案 */
 const TOOLBAR_COMPACT_MAX_VIEWPORT_WIDTH_PX = 240;
-
-/** 名称/输入区右缘与选区水平中线之间保留的 px（旋转钮在中线附近，过小易误挡） */
-const LABEL_ROTATION_RESERVE_PX = 4;
-
-/** 非编辑：整块 name-hit（含图标）右缘 ≤ 中线 − 预留 */
-function maxWidthNameHitBeforeRotationPx(barWidthPx: number): number {
-  const half = barWidthPx / 2;
-  return Math.max(28, half - LABEL_ROTATION_RESERVE_PX);
-}
 
 function isCornerTransformHandle(t: MaybeTransformHandleType): boolean {
   return t === "nw" || t === "ne" || t === "sw" || t === "se";
@@ -256,6 +292,11 @@ function readAssistantImageMark(
       ? Math.round(nhRaw)
       : undefined;
   const mark: DesignAssistantImageMark = { title };
+  const generatorKindRaw = (raw as DesignAssistantImageMark)
+    .canvasGeneratorKind;
+  if (generatorKindRaw === "image" || generatorKindRaw === "video") {
+    mark.canvasGeneratorKind = generatorKindRaw;
+  }
   if (sur) {
     mark.sourceImageUrl = sur;
   }
@@ -340,6 +381,28 @@ function fileExtensionFromMime(mime: string | undefined): string {
   return "png";
 }
 
+function resolveHdUpscaleToolbarDisplayDims(
+  api: ExcalidrawImperativeAPI | null,
+  elementId: string,
+  preset: HdUpscalePresetKey,
+): { width: number; height: number } | null {
+  if (!api || api.isDestroyed) {
+    return null;
+  }
+  const el = api
+    .getSceneElements()
+    .find((x) => x.id === elementId && !x.isDeleted && x.type === "image");
+  if (!el || el.type !== "image") {
+    return null;
+  }
+  const naturalSize = resolveImageElementNaturalPixelSize(el);
+  return computeHdUpscalePlaceholderDisplaySize(
+    naturalSize.width,
+    naturalSize.height,
+    preset,
+  );
+}
+
 type OverlayLayout = {
   elementId: string;
   left: number;
@@ -383,27 +446,6 @@ function overlayLayoutsEqual(
   );
 }
 
-/** 场景坐标轴对齐盒 → 视口轴对齐包围矩形（设计助手图遮罩与 `computeOverlay` 中 imageMask* 一致） */
-function viewportAxisAlignedBoundsFromSceneAabb(
-  appState: AppState,
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-): { left: number; top: number; width: number; height: number } {
-  const tl = sceneCoordsToViewportCoords({ sceneX: x1, sceneY: y1 }, appState);
-  const tr = sceneCoordsToViewportCoords({ sceneX: x2, sceneY: y1 }, appState);
-  const pBl = sceneCoordsToViewportCoords({ sceneX: x1, sceneY: y2 }, appState);
-  const pBr = sceneCoordsToViewportCoords({ sceneX: x2, sceneY: y2 }, appState);
-  const xs = [tl.x, tr.x, pBl.x, pBr.x];
-  const ys = [tl.y, tr.y, pBl.y, pBr.y];
-  const left = Math.min(...xs);
-  const top = Math.min(...ys);
-  const width = Math.max(1, Math.max(...xs) - left);
-  const height = Math.max(1, Math.max(...ys) - top);
-  return { left, top, width, height };
-}
-
 function computeOverlay(
   api: ExcalidrawImperativeAPI,
   el: ExcalidrawElement,
@@ -411,8 +453,15 @@ function computeOverlay(
   if (api.isDestroyed || el.type !== "image" || el.isDeleted) {
     return null;
   }
-  const mark = readAssistantImageMark(el);
+  const mark =
+    readDesignAssistantImageMark(el.customData) ?? readAssistantImageMark(el);
   if (!mark) {
+    return null;
+  }
+  if (
+    isCanvasGeneratorImageElement(el) &&
+    !isCanvasGeneratorCompletedImageElement(el)
+  ) {
     return null;
   }
 
@@ -602,8 +651,8 @@ function isExpandImageToolbarBarActive(
 }
 
 const EDIT_TEXT_PANEL_GAP_PX = 12;
-/** 弹窗宽度：左右 padding + 输入条 276 + 与滚动条间距 10 + 滚动条约 8 */
-const EDIT_TEXT_PANEL_OUTER_WIDTH_PX = 44 + 276 + 10 + 8;
+/** 弹窗宽度：左右 padding 44 + 内容区最小 276 */
+const EDIT_TEXT_PANEL_OUTER_WIDTH_PX = 44 + 276;
 /** 弹窗最大高度（设计稿） */
 const EDIT_TEXT_PANEL_MAX_HEIGHT_PX = 400;
 
@@ -611,6 +660,8 @@ export const DesignAssistantCanvasImageLabels: FC<{
   excalidrawAPI: ExcalidrawImperativeAPI | null;
 }> = ({ excalidrawAPI }) => {
   const [layout, setLayout] = useState<OverlayLayout | null>(null);
+  const layoutRef = useRef<OverlayLayout | null>(null);
+  layoutRef.current = layout;
   /** 每张图独立的 kjgn 处理遮罩，切换选区后其它图仍可操作工具栏并发请求 */
   const [kjgnProcessingByElementId, setKjgnProcessingByElementId] = useState<
     Record<string, KjgnProcessingMaskEntry>
@@ -640,16 +691,21 @@ export const DesignAssistantCanvasImageLabels: FC<{
   const [expandPresetMenuOpen, setExpandPresetMenuOpen] = useState(false);
   const expandPresetAnchorRef = useRef<HTMLDivElement | null>(null);
   const expandPresetMenuRef = useRef<HTMLDivElement | null>(null);
+  /** 点击「调整」后：当前图打开调整面板 */
+  const [imageAdjustForElementId, setImageAdjustForElementId] = useState<
+    string | null
+  >(null);
+  const [imageAdjustValuesByElementId, setImageAdjustValuesByElementId] =
+    useState<Record<string, ImageAdjustValues>>({});
+  const imageAdjustForElementIdRef = useRef<string | null>(null);
+  imageAdjustForElementIdRef.current = imageAdjustForElementId;
+  const toolbarWrapRef = useRef<HTMLDivElement | null>(null);
+  const imageAdjustPanelRef = useRef<HTMLDivElement | null>(null);
   /** 扩图请求已发出、工具栏已关：仍按该图 id + 画幅绘制九宫格遮罩直至接口结束（失焦也不断） */
   const [expandKjgnOverlayInFlight, setExpandKjgnOverlayInFlight] = useState<{
     elementId: string;
     expandAspectRatio: ExpandImageAspectKey;
   } | null>(null);
-  const [editingTitle, setEditingTitle] = useState(false);
-  const [draftTitle, setDraftTitle] = useState("");
-  const titleInputRef = useRef<HTMLInputElement | null>(null);
-  const editingElementIdRef = useRef<string | null>(null);
-  const skipBlurCommitRef = useRef(false);
   const editTextApplyingRef = useRef(false);
   const hdUpscaleSubmitBusyRef = useRef(false);
   const kjgnProcessingByElementIdRef = useRef<
@@ -665,6 +721,72 @@ export const DesignAssistantCanvasImageLabels: FC<{
     expandAspectRatio: ExpandImageAspectKey;
   } | null>(null);
   expandKjgnOverlayInFlightRef.current = expandKjgnOverlayInFlight;
+  const editingElementIdRef = useRef<string | null>(null);
+
+  const {
+    editingTitle,
+    draftTitle,
+    setDraftTitle,
+    titleInputRef,
+    skipBlurCommitRef,
+    beginTitleEdit: beginTitleEditBase,
+    commitTitle,
+    cancelTitleEdit: cancelTitleEditBase,
+    exitTitleEdit,
+  } = useCanvasElementTitleEdit({
+    title: layout?.title ?? "",
+    active: layout != null,
+    onCommit: (nextTitle) => {
+      const api = excalidrawAPI;
+      const targetId = editingElementIdRef.current;
+      if (!api || api.isDestroyed || !targetId) {
+        return;
+      }
+      const el = api
+        .getSceneElements()
+        .find((e) => e.id === targetId && !e.isDeleted && e.type === "image");
+      if (el) {
+        const prevCustom =
+          el.customData && typeof el.customData === "object"
+            ? { ...el.customData }
+            : {};
+        const prevMark = readAssistantImageMark(el);
+        const nextMark: DesignAssistantImageMark = {
+          title: nextTitle.trim(),
+          ...(prevMark?.sourceImageUrl
+            ? { sourceImageUrl: prevMark.sourceImageUrl }
+            : {}),
+          ...(prevMark?.fileId ? { fileId: prevMark.fileId } : {}),
+          ...(prevMark?.naturalWidth != null && prevMark?.naturalHeight != null
+            ? {
+                naturalWidth: prevMark.naturalWidth,
+                naturalHeight: prevMark.naturalHeight,
+              }
+            : {}),
+        };
+        api.mutateElement(el as ExcalidrawImageElement, {
+          customData: {
+            ...prevCustom,
+            [DESIGN_ASSISTANT_IMAGE_MARK]: nextMark,
+          },
+        });
+      }
+      editingElementIdRef.current = null;
+    },
+  });
+
+  const beginTitleEdit = useCallback(() => {
+    if (!layout) {
+      return;
+    }
+    editingElementIdRef.current = layout.elementId;
+    beginTitleEditBase();
+  }, [beginTitleEditBase, layout]);
+
+  const cancelTitleEdit = useCallback(() => {
+    cancelTitleEditBase();
+    editingElementIdRef.current = null;
+  }, [cancelTitleEditBase]);
 
   const expandPreviewDomId = useId().replace(/:/g, "");
 
@@ -675,6 +797,36 @@ export const DesignAssistantCanvasImageLabels: FC<{
   const closeExpandPresetMenu = useCallback(() => {
     setExpandPresetMenuOpen(false);
   }, []);
+
+  const closeImageAdjustPanel = useCallback(() => {
+    setImageAdjustForElementId(null);
+  }, []);
+
+  const setAssistantImageToolbarFlowHint = useSetAtom(
+    assistantImageToolbarFlowHintAtom,
+  );
+
+  useEffect(() => {
+    setAssistantImageToolbarFlowHint(
+      resolveAssistantImageToolbarFlowHint({
+        layout,
+        editingTitle,
+        editTextPanel,
+        hdUpscaleForElementId,
+        expandImageForElementId,
+        imageAdjustForElementId,
+      }),
+    );
+    return () => setAssistantImageToolbarFlowHint(null);
+  }, [
+    layout,
+    editingTitle,
+    editTextPanel,
+    hdUpscaleForElementId,
+    expandImageForElementId,
+    imageAdjustForElementId,
+    setAssistantImageToolbarFlowHint,
+  ]);
 
   const layoutMenuDeps: readonly unknown[] = [
     layout?.left,
@@ -735,7 +887,7 @@ export const DesignAssistantCanvasImageLabels: FC<{
         const el = elements.find(
           (e) => e.id === selectedIds[0] && !e.isDeleted,
         );
-        if (el) {
+        if (el && !isDesignAssistantGeneratingPlaceholder(el.id)) {
           next = computeOverlay(api, el);
         }
       }
@@ -754,11 +906,19 @@ export const DesignAssistantCanvasImageLabels: FC<{
     }
 
     if (!next) {
-      setEditingTitle(false);
+      exitTitleEdit();
       editingElementIdRef.current = null;
       setHdUpscaleForElementId(null);
       setExpandImageForElementId(null);
+      setImageAdjustForElementId(null);
       return;
+    }
+
+    if (
+      imageAdjustForElementIdRef.current != null &&
+      next.elementId !== imageAdjustForElementIdRef.current
+    ) {
+      setImageAdjustForElementId(null);
     }
 
     if (
@@ -779,10 +939,10 @@ export const DesignAssistantCanvasImageLabels: FC<{
       editingElementIdRef.current != null &&
       next.elementId !== editingElementIdRef.current
     ) {
-      setEditingTitle(false);
+      exitTitleEdit();
       editingElementIdRef.current = null;
     }
-  }, [excalidrawAPI]);
+  }, [excalidrawAPI, exitTitleEdit]);
 
   useLayoutEffect(() => {
     refresh();
@@ -897,11 +1057,41 @@ export const DesignAssistantCanvasImageLabels: FC<{
     }
   }, [expandImageForElementId]);
 
+  const imageAdjustPanelOpen =
+    imageAdjustForElementId != null &&
+    layout != null &&
+    imageAdjustForElementId === layout.elementId;
+
+  const keepImageAdjustPanelOpenOnPointerDown = useCallback(
+    (event: PointerEvent) => {
+      const current = layoutRef.current;
+      if (!current) {
+        return false;
+      }
+      return isPointerInViewportRect(event.clientX, event.clientY, {
+        left: current.imageMaskLeft,
+        top: current.imageMaskTop,
+        width: current.imageMaskWidth,
+        height: current.imageMaskHeight,
+      });
+    },
+    [],
+  );
+
+  useCloseOnPointerDownOutside(
+    imageAdjustPanelOpen,
+    toolbarWrapRef,
+    imageAdjustPanelRef,
+    closeImageAdjustPanel,
+    keepImageAdjustPanelOpenOnPointerDown,
+  );
+
   useEffect(() => {
     if (
       !editTextPanel &&
       hdUpscaleForElementId == null &&
       expandImageForElementId == null &&
+      imageAdjustForElementId == null &&
       expandKjgnOverlayInFlight == null &&
       !hdUpscalePresetMenuOpen &&
       !expandPresetMenuOpen
@@ -926,6 +1116,12 @@ export const DesignAssistantCanvasImageLabels: FC<{
       }
       if (hdUpscalePresetMenuOpen) {
         closeHdPresetMenu();
+        e.preventDefault();
+        e.stopPropagation();
+        return;
+      }
+      if (imageAdjustForElementId != null) {
+        setImageAdjustForElementId(null);
         e.preventDefault();
         e.stopPropagation();
         return;
@@ -971,66 +1167,14 @@ export const DesignAssistantCanvasImageLabels: FC<{
     expandPresetMenuOpen,
     hdUpscaleForElementId,
     hdUpscalePresetMenuOpen,
+    imageAdjustForElementId,
   ]);
-
-  const commitTitle = useCallback(() => {
-    const api = excalidrawAPI;
-    const targetId = editingElementIdRef.current;
-    if (!api || api.isDestroyed || !targetId) {
-      setEditingTitle(false);
-      editingElementIdRef.current = null;
-      return;
-    }
-    const el = api
-      .getSceneElements()
-      .find((e) => e.id === targetId && !e.isDeleted && e.type === "image");
-    if (el) {
-      const prevCustom =
-        el.customData && typeof el.customData === "object"
-          ? { ...el.customData }
-          : {};
-      const prevMark = readAssistantImageMark(el);
-      const nextMark: DesignAssistantImageMark = {
-        title: draftTitle.trim(),
-        ...(prevMark?.sourceImageUrl
-          ? { sourceImageUrl: prevMark.sourceImageUrl }
-          : {}),
-        ...(prevMark?.fileId ? { fileId: prevMark.fileId } : {}),
-        ...(prevMark?.naturalWidth != null && prevMark?.naturalHeight != null
-          ? {
-              naturalWidth: prevMark.naturalWidth,
-              naturalHeight: prevMark.naturalHeight,
-            }
-          : {}),
-      };
-      api.mutateElement(el as ExcalidrawImageElement, {
-        customData: {
-          ...prevCustom,
-          [DESIGN_ASSISTANT_IMAGE_MARK]: nextMark,
-        },
-      });
-    }
-    setEditingTitle(false);
-    editingElementIdRef.current = null;
-  }, [draftTitle, excalidrawAPI]);
-
-  const cancelTitleEdit = useCallback(() => {
-    skipBlurCommitRef.current = true;
-    setEditingTitle(false);
-    editingElementIdRef.current = null;
-  }, []);
-
-  const beginTitleEdit = useCallback(() => {
-    if (!layout) {
-      return;
-    }
-    editingElementIdRef.current = layout.elementId;
-    setDraftTitle(layout.title);
-    setEditingTitle(true);
-  }, [layout]);
 
   const pushToast = useCallback(
     (message: string) => {
+      if (!message.trim()) {
+        return;
+      }
       const api = excalidrawAPI;
       if (!api || api.isDestroyed) {
         return;
@@ -1045,18 +1189,27 @@ export const DesignAssistantCanvasImageLabels: FC<{
     setHdUpscaleForElementId(null);
   }, []);
 
-  /** 收起高清条 / 扩图条 / 编辑文字浮层，避免与裁剪模式 UI 叠用 */
+  /** 收起高清条 / 扩图条 / 编辑文字 / 调整面板，避免与裁剪模式 UI 叠用 */
   const dismissAssistantImageToolbarModes = useCallback(() => {
     setHdUpscalePresetMenuOpen(false);
     setHdUpscaleForElementId(null);
     setExpandImageForElementId(null);
     setExpandPresetMenuOpen(false);
     setEditTextPanel(null);
+    setImageAdjustForElementId(null);
   }, []);
 
   const toggleNativeImageCropForLayoutElement = useCallback(() => {
     const api = excalidrawAPI;
     if (!api || api.isDestroyed || !layout) {
+      return;
+    }
+    const el = api
+      .getSceneElements()
+      .find(
+        (x) => x.id === layout.elementId && !x.isDeleted && x.type === "image",
+      );
+    if (el && isImageCropBlockedForCanvasElement(el)) {
       return;
     }
     if (api.getAppState().croppingElementId === layout.elementId) {
@@ -1069,11 +1222,6 @@ export const DesignAssistantCanvasImageLabels: FC<{
       });
       return;
     }
-    const el = api
-      .getSceneElements()
-      .find(
-        (x) => x.id === layout.elementId && !x.isDeleted && x.type === "image",
-      );
     if (!el || !isInitializedImageElement(el)) {
       pushToast("图片尚未加载完成，请稍后重试");
       return;
@@ -1108,6 +1256,7 @@ export const DesignAssistantCanvasImageLabels: FC<{
         pushToast("图片尚未加载完成，请稍后重试");
         return;
       }
+      setImageAdjustForElementId(null);
       if (params.id !== "5") {
         setExpandImageForElementId(null);
       }
@@ -1163,6 +1312,7 @@ export const DesignAssistantCanvasImageLabels: FC<{
           question: params.question,
           image,
           id: params.id,
+          hbProjectId: resolveHbProjectIdForApi(),
         };
         if (params.id === "3") {
           const { entries } = await postChatStreamKjgnEditText(kjgnBody);
@@ -1181,10 +1331,11 @@ export const DesignAssistantCanvasImageLabels: FC<{
             kjgnData.Group1DataUrl!,
             undefined,
             kjgnData.Group1 ?? undefined,
+            kjgnData.fileId ?? undefined,
           );
         }
       } catch (err) {
-        const msg = err instanceof Error ? err.message : "处理失败，请稍后重试";
+        const msg = formatV1RequestError(err, "处理失败，请稍后重试");
         pushToast(msg);
       } finally {
         setKjgnProcessingByElementId((prev) => {
@@ -1265,6 +1416,7 @@ export const DesignAssistantCanvasImageLabels: FC<{
         question: KJGN_EXPAND_IMAGE_QUESTION,
         image,
         id: KJGN_EXPAND_IMAGE_ID,
+        hbProjectId: resolveHbProjectIdForApi(),
         size: aspectSnap,
       };
       const kjgnData = await postChatStreamKjgn(kjgnBody);
@@ -1282,12 +1434,12 @@ export const DesignAssistantCanvasImageLabels: FC<{
         kjgnData.Group1DataUrl!,
         undefined,
         kjgnData.Group1 ?? undefined,
-        undefined,
+        kjgnData.fileId ?? undefined,
         replaceOpts,
       );
       focusCanvasAssistantImage(api, elementId);
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "处理失败，请稍后重试";
+      const msg = formatV1RequestError(err, "处理失败，请稍后重试");
       pushToast(msg);
     } finally {
       setKjgnProcessingByElementId((prev) => {
@@ -1299,7 +1451,7 @@ export const DesignAssistantCanvasImageLabels: FC<{
     }
   }, [excalidrawAPI, expandAspectRatio, layout, pushToast]);
 
-  /** 高清放大：关条 → 原图旁按 `size`（2k/4k）插占位 → `id:1` 请求 → 替换占位 */
+  /** 高清放大：关条 → 原图旁按源图像素比 + 档位查表插占位 → `id:1` + `size`（2k/4k）请求 → 替换占位 */
   const runHdUpscaleSubmitWithPlaceholder = useCallback(async () => {
     const api = excalidrawAPI;
     if (!api || api.isDestroyed || !layout) {
@@ -1332,15 +1484,22 @@ export const DesignAssistantCanvasImageLabels: FC<{
 
     closeHdUpscaleChrome();
 
-    const def = getHdUpscalePresetDef(hdUpscalePreset);
-    const { outW, outH } = computeHdUpscaleSquareOutput(def.squareSide);
-    const aspectSize = `${outW}:${outH}`;
-
     let phId: string | null = null;
     let placeholderSceneFrame: ReturnType<
       typeof computeDesignAssistantSceneFrameBesideElement
     > = null;
     try {
+      const naturalSize = await resolveImageElementNaturalPixelSizeAsync(
+        el,
+        dataURL,
+      );
+      const { width: outW, height: outH } =
+        computeHdUpscalePlaceholderDisplaySize(
+          naturalSize.width,
+          naturalSize.height,
+          hdUpscalePreset,
+        );
+
       placeholderSceneFrame = computeDesignAssistantSceneFrameBesideElement(
         api,
         sourceElementId,
@@ -1351,9 +1510,10 @@ export const DesignAssistantCanvasImageLabels: FC<{
         return;
       }
 
+      // 已传入 sceneFrame 时画幅/档位参数不参与尺寸计算，仅占位 API 签名需要
       phId = await insertDesignAssistantGeneratingPlaceholder(
         api,
-        aspectSize,
+        "3:4",
         undefined,
         placeholderSceneFrame,
       );
@@ -1375,11 +1535,11 @@ export const DesignAssistantCanvasImageLabels: FC<{
         dataURL,
         bin,
       });
-      const q = buildHdUpscaleKjgnQuestion(def.label, outW, outH);
       const kjgnBody = {
-        question: q,
+        question: `放大（${hdUpscalePreset}）`,
         image,
         id: "1",
+        hbProjectId: resolveHbProjectIdForApi(),
         size: hdUpscalePreset,
       };
       const kjgnData = await postChatStreamKjgn(kjgnBody);
@@ -1396,7 +1556,7 @@ export const DesignAssistantCanvasImageLabels: FC<{
         kjgnData.Group1DataUrl!,
         KJGN_APPLY_EDIT_RESULT_IMAGE_TITLE,
         kjgnData.Group1 ?? undefined,
-        undefined,
+        kjgnData.fileId ?? undefined,
         { sceneFrame: liveSceneFrame },
       );
       focusCanvasAssistantImage(api, phId);
@@ -1404,7 +1564,7 @@ export const DesignAssistantCanvasImageLabels: FC<{
       if (phId) {
         removeDesignAssistantCanvasPlaceholder(api, phId);
       }
-      const msg = err instanceof Error ? err.message : "处理失败，请稍后重试";
+      const msg = formatV1RequestError(err, "处理失败，请稍后重试");
       pushToast(msg);
     } finally {
       hdUpscaleSubmitBusyRef.current = false;
@@ -1495,10 +1655,16 @@ export const DesignAssistantCanvasImageLabels: FC<{
           dataURL,
           bin,
         });
+        const editSegments = panel.entries
+          .filter((row) => row.editTxt !== row.text)
+          .map(
+            (row) => `把${row.position}的“${row.text}”修改为“${row.editTxt}”`,
+          );
         const kjgnBody = {
-          question: buildKjgnApplyEditQuestion(panel.entries),
+          question: `${editSegments.join("，")}，画面主体保持不变`,
           image,
           id: KJGN_APPLY_EDIT_TEXT_ID,
+          hbProjectId: resolveHbProjectIdForApi(),
         };
         const kjgnData = await postChatStreamKjgn(kjgnBody);
         const phAfter = api
@@ -1514,13 +1680,13 @@ export const DesignAssistantCanvasImageLabels: FC<{
           kjgnData.Group1DataUrl!,
           KJGN_APPLY_EDIT_RESULT_IMAGE_TITLE,
           kjgnData.Group1 ?? undefined,
-          undefined,
+          kjgnData.fileId ?? undefined,
           { sceneFrame: liveSceneFrame },
         );
         focusCanvasAssistantImage(api, phId);
       } catch (err) {
         removeDesignAssistantCanvasPlaceholder(api, phId);
-        const msg = err instanceof Error ? err.message : "处理失败，请稍后重试";
+        const msg = formatV1RequestError(err, "处理失败，请稍后重试");
         pushToast(msg);
       }
     } finally {
@@ -1529,7 +1695,7 @@ export const DesignAssistantCanvasImageLabels: FC<{
   }, [excalidrawAPI, editTextPanel, pushToast]);
 
   const onToolbarDownload = useCallback(
-    (e: MouseEvent<HTMLButtonElement>) => {
+    async (e: MouseEvent<HTMLButtonElement>) => {
       e.preventDefault();
       e.stopPropagation();
       const api = excalidrawAPI;
@@ -1547,29 +1713,28 @@ export const DesignAssistantCanvasImageLabels: FC<{
         return;
       }
       const file = api.getFiles()[el.fileId];
-      const dataURL = file?.dataURL;
-      if (typeof dataURL !== "string" || !dataURL) {
+      const rawDataURL = file?.dataURL;
+      if (typeof rawDataURL !== "string" || !rawDataURL) {
         pushToast("无法读取图片数据，请稍后重试");
         return;
       }
       const base = layout.title.trim() || "design-assistant-image";
-      const ext = fileExtensionFromMime(file?.mimeType);
-      triggerAnchorDownload(dataURL, `${base}.${ext}`);
+      try {
+        const dataURL = await getDesignAssistantImageExportDataUrl(
+          el,
+          rawDataURL,
+        );
+        const ext =
+          dataURL !== rawDataURL
+            ? "png"
+            : fileExtensionFromMime(file?.mimeType);
+        triggerAnchorDownload(dataURL, `${base}.${ext}`);
+      } catch {
+        pushToast("导出图片失败，请稍后重试");
+      }
     },
     [excalidrawAPI, layout, pushToast],
   );
-
-  useLayoutEffect(() => {
-    if (!editingTitle) {
-      return;
-    }
-    const input = titleInputRef.current;
-    if (!input) {
-      return;
-    }
-    input.focus();
-    input.select();
-  }, [editingTitle]);
 
   const kjgnBusyForCurrentImage =
     layout != null && kjgnProcessingByElementId[layout.elementId] != null;
@@ -1611,7 +1776,7 @@ export const DesignAssistantCanvasImageLabels: FC<{
             top,
             width: panelWidth,
             maxHeight,
-            zIndex: 10046,
+            zIndex: designAssistantCanvasStacking.floatingPanel,
           } as CSSProperties;
         })()
       : undefined;
@@ -1619,6 +1784,66 @@ export const DesignAssistantCanvasImageLabels: FC<{
   const editTextPanelHasUnsavedChanges =
     editTextPanel != null &&
     editTextPanel.entries.some((row) => row.editTxt !== row.text);
+
+  const imageAdjustPanelAnchorLayout =
+    imageAdjustForElementId != null &&
+    layout != null &&
+    layout.elementId === imageAdjustForElementId
+      ? layout
+      : null;
+
+  const imageAdjustPanelFixedStyle =
+    imageAdjustPanelAnchorLayout != null
+      ? computeImageAdjustPanelFixedStyle(imageAdjustPanelAnchorLayout)
+      : undefined;
+
+  const imageAdjustPanelPortal =
+    imageAdjustPanelAnchorLayout != null && imageAdjustPanelFixedStyle != null
+      ? createPortal(
+          <ImageAdjustPanel
+            ref={imageAdjustPanelRef}
+            style={imageAdjustPanelFixedStyle}
+            values={(() => {
+              const elementId = imageAdjustPanelAnchorLayout.elementId;
+              const fromState = imageAdjustValuesByElementId[elementId];
+              if (fromState) {
+                return fromState;
+              }
+              const el =
+                excalidrawAPI && !excalidrawAPI.isDestroyed
+                  ? excalidrawAPI
+                      .getSceneElements()
+                      .find(
+                        (e) =>
+                          e.id === elementId &&
+                          !e.isDeleted &&
+                          e.type === "image",
+                      )
+                  : undefined;
+              return (
+                readDesignAssistantImageAdjust(el?.customData) ??
+                createDefaultImageAdjustValues()
+              );
+            })()}
+            onValuesChange={(next) => {
+              const elementId = imageAdjustPanelAnchorLayout.elementId;
+              setImageAdjustValuesByElementId((prev) => ({
+                ...prev,
+                [elementId]: next,
+              }));
+              if (excalidrawAPI && !excalidrawAPI.isDestroyed) {
+                applyDesignAssistantImageAdjustToElement(
+                  excalidrawAPI,
+                  elementId,
+                  next,
+                );
+              }
+            }}
+            onRequestClose={closeImageAdjustPanel}
+          />,
+          document.body,
+        )
+      : null;
 
   const editTextPanelPortal =
     editTextPanel != null && editTextPanelFixedStyle != null
@@ -1732,11 +1957,14 @@ export const DesignAssistantCanvasImageLabels: FC<{
                 type="button"
                 className="design-assistant-canvas-image-labels__edit-text-panel-btn design-assistant-canvas-image-labels__edit-text-panel-btn--apply"
                 disabled={!editTextPanelHasUnsavedChanges}
+                aria-label={`应用修改，消耗 ${KJGN_EDIT_TEXT_APPLY_CREDIT_COST} 积分`}
                 onClick={() => {
                   void applyKjgnEditTextChanges();
                 }}
               >
-                应用修改
+                <ComposerCreditCostBadge
+                  cost={KJGN_EDIT_TEXT_APPLY_CREDIT_COST}
+                />
               </button>
             </div>
           </div>,
@@ -1946,7 +2174,7 @@ export const DesignAssistantCanvasImageLabels: FC<{
     );
   })();
 
-  if (!layout) {
+  if (!layout || isDesignAssistantGeneratingPlaceholder(layout.elementId)) {
     return (
       <>
         {processingMaskPortal}
@@ -1956,14 +2184,12 @@ export const DesignAssistantCanvasImageLabels: FC<{
     );
   }
 
-  const showDims = layout.width >= MIN_VIEWPORT_WIDTH_FOR_DIMS_PX;
   const zoomGte100 = layout.zoomValue >= TOOLBAR_ZOOM_STABLE_AT;
   /** 仅在高倍率且选区很窄时收字为图标；缩小画布时保持完整条带（相对画布即「放大」） */
   const toolbarCompact =
     layout.width < TOOLBAR_COMPACT_MAX_VIEWPORT_WIDTH_PX &&
     layout.zoomValue >= TOOLBAR_ZOOM_STABLE_AT;
-  const displayTitle = layout.title.trim();
-  const nameHitMaxPx = maxWidthNameHitBeforeRotationPx(layout.width);
+  const displayTitle = layout.title;
 
   const rootToolbarZoomClass = !editingTitle
     ? zoomGte100
@@ -1996,20 +2222,16 @@ export const DesignAssistantCanvasImageLabels: FC<{
     left: layout.left,
     top: layout.top,
     width: layout.width,
-    "--da-name-hit-max": `${nameHitMaxPx}px`,
   } as CSSProperties;
 
-  const hdUpscalePresetDef = getHdUpscalePresetDef(hdUpscalePreset);
-  const { outW: hdOutW, outH: hdOutH } = computeHdUpscaleSquareOutput(
-    hdUpscalePresetDef.squareSide,
-  );
-
-  const flowHint =
-    hdUpscaleBarActive || expandBarActive ? (
-      <AssistantImageToolbarFlowHint
-        message={hdUpscaleBarActive ? "选择放大倍数" : "选择扩展倍数"}
-      />
-    ) : null;
+  const hdUpscaleCreditCost = getKjgnHdUpscaleCreditCost(hdUpscalePreset);
+  const hdUpscaleDisplayDims = hdUpscaleBarActive
+    ? resolveHdUpscaleToolbarDisplayDims(
+        excalidrawAPI,
+        layout.elementId,
+        hdUpscalePreset,
+      )
+    : null;
 
   const hdUpscalePresetMenuPortal =
     hdUpscaleBarActive &&
@@ -2023,25 +2245,25 @@ export const DesignAssistantCanvasImageLabels: FC<{
             role="listbox"
             aria-label="放大倍数"
           >
-            {HD_UPSCALE_PRESETS.map((p) => (
+            {HD_UPSCALE_PRESETS.map((preset) => (
               <button
-                key={p.key}
+                key={preset}
                 type="button"
                 role="option"
-                aria-selected={p.key === hdUpscalePreset}
+                aria-selected={preset === hdUpscalePreset}
                 className={`design-assistant-canvas-image-labels__hd-preset-menu-item${
-                  p.key === hdUpscalePreset
+                  preset === hdUpscalePreset
                     ? " design-assistant-canvas-image-labels__hd-preset-menu-item--selected"
                     : ""
                 }`}
                 onClick={(e) => {
                   e.preventDefault();
                   e.stopPropagation();
-                  setHdUpscalePreset(p.key);
+                  setHdUpscalePreset(preset);
                   setHdUpscalePresetMenuOpen(false);
                 }}
               >
-                {p.label}
+                {preset}
               </button>
             ))}
           </div>,
@@ -2098,23 +2320,7 @@ export const DesignAssistantCanvasImageLabels: FC<{
                     aria-hidden
                   >
                     {ratioKey === expandAspectRatio ? (
-                      <svg
-                        className="design-assistant-canvas-image-labels__expand-format-menu-check-icon"
-                        width="16"
-                        height="16"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        aria-hidden
-                      >
-                        <path
-                          fill="none"
-                          stroke="currentColor"
-                          strokeWidth="2.25"
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          d="M20 6L9 17l-5-5"
-                        />
-                      </svg>
+                      <MenuCheckIcon className="design-assistant-canvas-image-labels__expand-format-menu-check-icon" />
                     ) : null}
                   </span>
                 </button>
@@ -2128,9 +2334,9 @@ export const DesignAssistantCanvasImageLabels: FC<{
   return (
     <>
       {processingMaskPortal}
+      {imageAdjustPanelPortal}
       {editTextPanelPortal}
       {expandPreviewPortal}
-      {flowHint}
       {hdUpscalePresetMenuPortal}
       {expandPresetMenuPortal}
       {createPortal(
@@ -2138,10 +2344,6 @@ export const DesignAssistantCanvasImageLabels: FC<{
           className={`design-assistant-canvas-image-labels${
             raiseAssistantLabelsOverExpandPreview
               ? " design-assistant-canvas-image-labels--expand-stacking"
-              : ""
-          }${showDims ? "" : " design-assistant-canvas-image-labels--no-dims"}${
-            editingTitle
-              ? " design-assistant-canvas-image-labels--editing-title"
               : ""
           }${
             toolbarCompact
@@ -2152,8 +2354,9 @@ export const DesignAssistantCanvasImageLabels: FC<{
           }`}
           style={rootStyle}
         >
-          {showAssistantImageToolbar ? (
+          {showAssistantImageToolbar && !imageAdjustPanelOpen ? (
             <div
+              ref={toolbarWrapRef}
               className="design-assistant-canvas-image-labels__toolbar-wrap"
               onPointerDown={(e) => e.stopPropagation()}
             >
@@ -2201,60 +2404,46 @@ export const DesignAssistantCanvasImageLabels: FC<{
                         }}
                       >
                         <span className="design-assistant-canvas-image-labels__toolbar-hd-trigger-value">
-                          {hdUpscalePresetDef.label}
+                          {hdUpscalePreset}
                         </span>
-                        <svg
-                          className="design-assistant-canvas-image-labels__toolbar-hd-trigger-chevron"
-                          width="11"
-                          height="11"
-                          viewBox="0 0 24 24"
-                          aria-hidden
-                        >
-                          <path
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.75"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M6 9l6 6 6-6"
-                          />
-                        </svg>
+                        <ToolbarChevronDownIcon className="design-assistant-canvas-image-labels__toolbar-hd-trigger-chevron" />
                       </button>
                     </div>
-                    <span
-                      className="design-assistant-canvas-image-labels__toolbar-hd-dims"
-                      aria-live="polite"
-                    >
-                      <span className="design-assistant-canvas-image-labels__toolbar-hd-dims-wh">
-                        <span className="design-assistant-canvas-image-labels__toolbar-hd-dims-k">
-                          W
+                    {hdUpscaleDisplayDims ? (
+                      <span
+                        className="design-assistant-canvas-image-labels__toolbar-hd-dims"
+                        aria-live="polite"
+                      >
+                        <span className="design-assistant-canvas-image-labels__toolbar-hd-dims-wh">
+                          <span className="design-assistant-canvas-image-labels__toolbar-hd-dims-k">
+                            W
+                          </span>
+                          <span className="design-assistant-canvas-image-labels__toolbar-hd-dims-v">
+                            {hdUpscaleDisplayDims.width}
+                          </span>
                         </span>
-                        <span className="design-assistant-canvas-image-labels__toolbar-hd-dims-v">
-                          {hdOutW}
+                        <span className="design-assistant-canvas-image-labels__toolbar-hd-dims-wh">
+                          <span className="design-assistant-canvas-image-labels__toolbar-hd-dims-k">
+                            H
+                          </span>
+                          <span className="design-assistant-canvas-image-labels__toolbar-hd-dims-v">
+                            {hdUpscaleDisplayDims.height}
+                          </span>
                         </span>
                       </span>
-                      <span className="design-assistant-canvas-image-labels__toolbar-hd-dims-wh">
-                        <span className="design-assistant-canvas-image-labels__toolbar-hd-dims-k">
-                          H
-                        </span>
-                        <span className="design-assistant-canvas-image-labels__toolbar-hd-dims-v">
-                          {hdOutH}
-                        </span>
-                      </span>
-                    </span>
+                    ) : null}
                     <button
                       type="button"
                       className="design-assistant-canvas-image-labels__toolbar-hd-run"
                       disabled={kjgnBusyForCurrentImage}
+                      aria-label={`高清放大，消耗 ${hdUpscaleCreditCost} 积分`}
                       onClick={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
                         void runHdUpscaleSubmitWithPlaceholder();
                       }}
                     >
-                      <span className="design-assistant-canvas-image-labels__toolbar-hd-run-label">
-                        修改
-                      </span>
+                      <ComposerCreditCostBadge cost={hdUpscaleCreditCost} />
                     </button>
                   </>
                 ) : expandBarActive ? (
@@ -2298,28 +2487,13 @@ export const DesignAssistantCanvasImageLabels: FC<{
                         <span className="design-assistant-canvas-image-labels__toolbar-hd-trigger-value">
                           {expandAspectRatio}
                         </span>
-                        <svg
-                          className="design-assistant-canvas-image-labels__toolbar-hd-trigger-chevron"
-                          width="11"
-                          height="11"
-                          viewBox="0 0 24 24"
-                          aria-hidden
-                        >
-                          <path
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.75"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            d="M6 9l6 6 6-6"
-                          />
-                        </svg>
+                        <ToolbarChevronDownIcon className="design-assistant-canvas-image-labels__toolbar-hd-trigger-chevron" />
                       </button>
                     </div>
                     <button
                       type="button"
                       className="design-assistant-canvas-image-labels__toolbar-hd-run"
-                      aria-label="修改"
+                      aria-label={`扩图，消耗 ${KJGN_EXPAND_IMAGE_CREDIT_COST} 积分`}
                       disabled={kjgnBusyForCurrentImage}
                       onClick={(e) => {
                         e.preventDefault();
@@ -2327,9 +2501,9 @@ export const DesignAssistantCanvasImageLabels: FC<{
                         void runExpandImageKjgnSubmit();
                       }}
                     >
-                      <span className="design-assistant-canvas-image-labels__toolbar-hd-run-label">
-                        修改
-                      </span>
+                      <ComposerCreditCostBadge
+                        cost={KJGN_EXPAND_IMAGE_CREDIT_COST}
+                      />
                     </button>
                   </>
                 ) : (
@@ -2340,29 +2514,76 @@ export const DesignAssistantCanvasImageLabels: FC<{
                         Boolean(action.nativeCropOnly) &&
                         layout != null &&
                         sceneCroppingElementId === layout.elementId;
+                      const adjustToolbarActive =
+                        action.id === "adjust" &&
+                        imageAdjustForElementId === layout.elementId;
                       return (
                         <button
                           key={action.id}
                           type="button"
                           className={`design-assistant-canvas-image-labels__toolbar-item${
-                            cropToolbarActive
+                            cropToolbarActive || adjustToolbarActive
                               ? " design-assistant-canvas-image-labels__toolbar-item--active"
                               : ""
                           }`}
                           aria-pressed={
                             action.nativeCropOnly
                               ? cropToolbarActive
+                              : action.id === "adjust"
+                              ? adjustToolbarActive
                               : undefined
                           }
                           disabled={kjgnBusyForCurrentImage}
                           onClick={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
+                            if (action.id === "adjust") {
+                              if (
+                                imageAdjustForElementId === layout.elementId
+                              ) {
+                                setImageAdjustForElementId(null);
+                                return;
+                              }
+                              setHdUpscaleForElementId(null);
+                              setHdUpscalePresetMenuOpen(false);
+                              setExpandImageForElementId(null);
+                              setExpandPresetMenuOpen(false);
+                              setImageAdjustForElementId(layout.elementId);
+                              setImageAdjustValuesByElementId((prev) => {
+                                const api = excalidrawAPI;
+                                const fromElement =
+                                  api && !api.isDestroyed
+                                    ? readDesignAssistantImageAdjust(
+                                        api
+                                          .getSceneElements()
+                                          .find(
+                                            (e) =>
+                                              e.id === layout.elementId &&
+                                              !e.isDeleted &&
+                                              e.type === "image",
+                                          )?.customData,
+                                      )
+                                    : null;
+                                const values =
+                                  prev[layout.elementId] ??
+                                  fromElement ??
+                                  createDefaultImageAdjustValues();
+                                if (prev[layout.elementId] === values) {
+                                  return prev;
+                                }
+                                return {
+                                  ...prev,
+                                  [layout.elementId]: values,
+                                };
+                              });
+                              return;
+                            }
                             if (action.nativeCropOnly) {
                               toggleNativeImageCropForLayoutElement();
                               return;
                             }
                             if (action.id === KJGN_EXPAND_IMAGE_ID) {
+                              setImageAdjustForElementId(null);
                               setHdUpscaleForElementId(null);
                               setHdUpscalePresetMenuOpen(false);
                               setExpandAspectRatio("1:1");
@@ -2370,6 +2591,7 @@ export const DesignAssistantCanvasImageLabels: FC<{
                               return;
                             }
                             if (action.id === "1") {
+                              setImageAdjustForElementId(null);
                               setExpandImageForElementId(null);
                               setExpandPresetMenuOpen(false);
                               setHdUpscaleForElementId(layout.elementId);
@@ -2404,69 +2626,23 @@ export const DesignAssistantCanvasImageLabels: FC<{
             </div>
           ) : null}
 
-          <div className="design-assistant-canvas-image-labels__meta-row">
-            <div className="design-assistant-canvas-image-labels__left">
-              {editingTitle ? (
-                <>
-                  <CanvasImageLabelGlyphIcon />
-                  <div className="design-assistant-canvas-image-labels__title-input-wrap">
-                    <input
-                      ref={titleInputRef}
-                      type="text"
-                      className="design-assistant-canvas-image-labels__title-input"
-                      value={draftTitle}
-                      aria-label="图片名称"
-                      onChange={(e) => setDraftTitle(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          commitTitle();
-                        } else if (e.key === "Escape") {
-                          e.preventDefault();
-                          cancelTitleEdit();
-                        }
-                      }}
-                      onBlur={() => {
-                        if (skipBlurCommitRef.current) {
-                          skipBlurCommitRef.current = false;
-                          return;
-                        }
-                        commitTitle();
-                      }}
-                      onClick={(e) => e.stopPropagation()}
-                      onPointerDown={(e) => e.stopPropagation()}
-                    />
-                  </div>
-                </>
-              ) : (
-                <div
-                  className="design-assistant-canvas-image-labels__name-hit"
-                  onDoubleClick={(e) => {
-                    e.stopPropagation();
-                    e.preventDefault();
-                    beginTitleEdit();
-                  }}
-                  onPointerDown={(e) => e.stopPropagation()}
-                >
-                  <CanvasImageLabelGlyphIcon />
-                  <span
-                    className={`design-assistant-canvas-image-labels__title${
-                      !displayTitle
-                        ? " design-assistant-canvas-image-labels__title--placeholder"
-                        : ""
-                    }`}
-                  >
-                    {displayTitle || "双击编辑名称"}
-                  </span>
-                </div>
-              )}
-            </div>
-            {showDims && !editingTitle ? (
-              <span className="design-assistant-canvas-image-labels__dims">
-                {layout.dimW} × {layout.dimH}
-              </span>
-            ) : null}
-          </div>
+          <CanvasElementMetaRow
+            icon={<CanvasImageLabelGlyphIcon />}
+            displayTitle={displayTitle}
+            dimW={layout.dimW}
+            dimH={layout.dimH}
+            viewportBarWidth={layout.width}
+            editingTitle={editingTitle}
+            draftTitle={draftTitle}
+            onDraftTitleChange={setDraftTitle}
+            titleInputRef={titleInputRef}
+            onCommitTitle={commitTitle}
+            onCancelTitleEdit={cancelTitleEdit}
+            onBeginTitleEdit={beginTitleEdit}
+            skipBlurCommitRef={skipBlurCommitRef}
+            titleAriaLabel="图片名称"
+            themeDark={labelsPortalThemeDark}
+          />
         </div>,
         document.body,
       )}

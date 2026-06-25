@@ -11,7 +11,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import { downloadDesignAssistantAsset } from "../../../utils/appClientUtils";
+import { downloadDesignAssistantAsset } from "../../../lib";
 import {
   applyPreviewPlaybackHandoff,
   getActiveCanvasEmbedVideoElement,
@@ -22,8 +22,8 @@ import {
   setCanvasEmbedVideoPreviewElementId,
   subscribeCanvasVideoPreviewStage,
   type PreviewPlaybackHandoff,
-} from "../../../utils/canvasEmbedVideoPlayback";
-import { formatPreviewPlayerTime } from "../lib/formatVideoDuration";
+} from "../../../lib";
+import { formatPreviewPlayerTime } from "../../../lib";
 import {
   CanvasVideoPreviewCenterPlayIcon,
   CanvasVideoPreviewCloseIcon,
@@ -33,7 +33,7 @@ import {
   CanvasVideoPreviewPlayIcon,
   CanvasVideoPreviewVolumeOffIcon,
   CanvasVideoPreviewVolumeOnIcon,
-} from "../shared/DesignAssistantIcons";
+} from "../../icons";
 
 import "./DesignAssistantCanvasVideoPreviewModal.scss";
 

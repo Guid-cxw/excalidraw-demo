@@ -96,7 +96,7 @@ export const SHAPES = [
     key: null,
     numericKey: KEYS["9"],
     fillable: false,
-    toolbar: true,
+    toolbar: false,
   },
   {
     icon: EraserIcon,

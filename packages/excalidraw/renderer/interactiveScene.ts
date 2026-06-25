@@ -36,6 +36,7 @@ import {
   isElbowArrow,
   isFrameLikeElement,
   isDesignAssistantEmbeddableVideoElement,
+  isQinghuiCanvasMdEmbeddableElement,
   isImageElement,
   isLinearElement,
   isLineElement,
@@ -1848,12 +1849,15 @@ const _renderInteractiveScene = ({
             cx,
             cy,
             activeEmbeddable:
+              !isQinghuiCanvasMdEmbeddableElement(element) &&
+              !isDesignAssistantEmbeddableVideoElement(element) &&
               appState.activeEmbeddable?.element === element &&
               appState.activeEmbeddable.state === "active",
             padding:
               element.id === appState.croppingElementId ||
               isImageElement(element) ||
-              isDesignAssistantEmbeddableVideoElement(element)
+              isDesignAssistantEmbeddableVideoElement(element) ||
+              isQinghuiCanvasMdEmbeddableElement(element)
                 ? 0
                 : undefined,
           });

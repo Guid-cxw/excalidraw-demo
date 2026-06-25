@@ -36,19 +36,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { loadFromBlob } from "@excalidraw/excalidraw/data/blob";
 import { t } from "@excalidraw/excalidraw/i18n";
 
-import {
-  // 与命令面板「Links」分组一并注释，恢复 Links 时取消注释
-  // GithubIcon,
-  // XBrandIcon,
-  // DiscordIcon,
-  // ExcalLogo,
-  // youtubeIcon,
-  // 与命令面板「App」分组一并注释，恢复 App 项时取消注释
-  // usersIcon,
-  // 与命令面板「导出到 Excalidraw+」一并注释，恢复该项时取消注释
-  // exportToPlus,
-  // share,
-} from "@excalidraw/excalidraw/components/icons";
 import { isElementLink } from "@excalidraw/element";
 import {
   bumpElementVersions,
@@ -57,15 +44,17 @@ import {
 } from "@excalidraw/excalidraw/data/restore";
 import { newElementWith } from "@excalidraw/element";
 import { isInitializedImageElement } from "@excalidraw/element";
-import clsx from "clsx";
 import {
   parseLibraryTokensFromUrl,
   useHandleLibrary,
 } from "@excalidraw/excalidraw/data/library";
 
+import { isQinghuiCanvasMdEmbeddableElement } from "@excalidraw/element";
+
 import type { RemoteExcalidrawElement } from "@excalidraw/excalidraw/data/reconcile";
 import type { RestoredDataState } from "@excalidraw/excalidraw/data/restore";
 import type {
+  ExcalidrawImageElement,
   FileId,
   NonDeletedExcalidrawElement,
   OrderedExcalidrawElement,
@@ -77,6 +66,7 @@ import type {
   ExcalidrawInitialDataState,
   UIAppState,
   ExcalidrawProps,
+  PointerDownState,
 } from "@excalidraw/excalidraw/types";
 import type { ResolutionType } from "@excalidraw/common/utility-types";
 import type { ResolvablePromise } from "@excalidraw/common/utils";
@@ -100,25 +90,72 @@ import Collab, {
   isCollaboratingAtom,
   isOfflineAtom,
 } from "./collab/Collab";
-import { AppApiKeyConfigControl } from "./components/AppApiKeyConfigControl";
+import { AppCanvasCreditsBadge } from "./components/AppCanvasCreditsBadge";
+import { AppCanvasProjectTitle } from "./components/AppCanvasProjectTitle";
 import { AppFooter } from "./components/AppFooter";
 import { AppMainMenu } from "./components/AppMainMenu";
+import { HomeApiKeyConfigDialog } from "./pages/home-entry/components/HomeApiKeyConfigDialog";
+import { HomeCreditsDetailDialog } from "./pages/home-entry/components/HomeCreditsDetailDialog";
 // import { AppWelcomeScreen } from "./components/AppWelcomeScreen"; // 与下方欢迎屏 JSX 一并启用
 import {
   DesignAssistantCanvasImageLabels,
+  DesignAssistantCanvasGeneratingStatusOverlay,
+  DesignAssistantImageAdjustOverlays,
   DesignAssistantCanvasVideoLabels,
   DesignAssistantModal,
   DesignAssistantToggle,
   renderDesignAssistantVideoEmbeddable,
 } from "./components/design-assistant";
-import { validateDesignAssistantEmbeddable } from "./utils/designAssistantCanvasImage";
-import { registerAppToastApi } from "./utils/appToast";
 import {
-  ExportToExcalidrawPlus,
-  exportToExcalidrawPlus,
-} from "./components/ExportToExcalidrawPlus";
-import { TopErrorBoundary } from "./components/TopErrorBoundary";
+  CanvasMdToolbarButton,
+  renderCanvasMdEmbeddable,
+} from "./components/canvas-md";
+import {
+  CanvasMediaToolbarFlyout,
+  CanvasAiGenerateToolbarButtons,
+} from "./components/canvas-media";
+import { CanvasImageGeneratorOverlay } from "./components/canvas-generator";
+import {
+  canvasMdEditElementIdAtom,
+  isCanvasMdEmbeddableLink,
+  syncCanvasMdLockedSceneDimensionsFromElement,
+  validateDesignAssistantEmbeddable,
+  getImageElementCanvasFilterForDesignAssistant,
+  isImageCropBlockedForCanvasElement,
+  prepareDesignAssistantFilesForExport,
+  appStateWithoutFocusSelection,
+  registerAppToastApi,
+  applyLoadedProjectSceneToCanvas,
+  clearAllDesignAssistantPlaceholderDotSpins,
+  sanitizeCanvasSceneElements,
+  clearHomePendingPrompt,
+  consumeHomePendingPrompt,
+  hasHomePendingComposerContent,
+  homePendingToGenerationOptionsPatch,
+  getActiveProjectId,
+  getHbProjectIdFromLocation,
+  resolveHbProjectIdForApi,
+  flushHbProjectSceneSync,
+  keepaliveHbProjectSceneSync,
+  markHbProjectSceneSyncedFromServer,
+  setHbProjectSceneSyncAllowed,
+  loadProjectSceneFilesFromStore,
+  normalizeProjectTitle,
+  resolveProjectFromQuery,
+  resolveStoredProjectName,
+  setActiveProjectId,
+  type LoadedProjectScene,
+  prepareCanvasImageFromUploadSimple,
+  notifyImageUploadSuccess,
+  waitForNextPaint,
+  insertCanvasImageGenerator,
+  DesignAssistantAppShell,
+  DesignAssistantPanelSlideProvider,
+  assistantImageToolbarFlowHintAtom,
+} from "./lib";
+import { APP_V1_UNAUTHORIZED_EVENT } from "./lib/app/v1Unauthorized";
 
+import { exportToExcalidrawPlus } from "./components/ExportToExcalidrawPlus";
 import {
   exportToBackend,
   getCollaborationLinkData,
@@ -140,7 +177,10 @@ import {
   LocalData,
   localStorageQuotaExceededAtom,
 } from "./data/LocalData";
-import { isBrowserStorageStateNewer } from "./data/tabSync";
+import {
+  acknowledgeBrowserStorageVersion,
+  isBrowserStorageStateNewer,
+} from "./data/tabSync";
 import { ShareDialog, shareDialogStateAtom } from "./share/ShareDialog";
 import CollabError, { collabErrorIndicatorAtom } from "./collab/CollabError";
 import { useHandleAppTheme } from "./useHandleAppTheme";
@@ -152,13 +192,14 @@ import DebugCanvas, {
   loadSavedDebugState,
 } from "./components/DebugCanvas";
 import { AIComponents } from "./components/AI";
-import { ExcalidrawPlusIframeExport } from "./ExcalidrawPlusIframeExport";
+
+import type { ChatPanelGenerationOptions } from "./api/v1";
+import type { UserMessageSegment } from "./lib";
 
 import "./index.scss";
 
 import { AppSidebar } from "./components/AppSidebar";
-import { prepareCanvasImageFromUploadSimple } from "./utils/canvasUploadImageInsert";
-import { notifyImageUploadSuccess } from "./utils/imagePixelAspectRatio";
+import { CanvasSearchMediaProvider } from "./components/CanvasSearchMediaProvider";
 
 import type { CollabAPI } from "./collab/Collab";
 
@@ -227,23 +268,33 @@ const shareableLinkConfirmDialog = {
   color: "danger",
 } as const;
 
+type InitializeSceneResult = {
+  scene: ExcalidrawInitialDataState | null;
+  /** 与 HB 项目 scene 一并注入 Excalidraw，避免首帧缺图 → 灰底 × */
+  initialFiles: BinaryFiles;
+  /** HB 项目 hydrate 的权威快照，用于首屏结束后覆盖竞态污染 */
+  hydratedScene?: LoadedProjectScene | null;
+} & (
+  | { isExternalScene: true; id: string; key: string }
+  | { isExternalScene: false; id?: null; key?: null }
+);
+
 const initializeScene = async (opts: {
   collabAPI: CollabAPI | null;
   excalidrawAPI: ExcalidrawImperativeAPI;
-}): Promise<
-  { scene: ExcalidrawInitialDataState | null } & (
-    | { isExternalScene: true; id: string; key: string }
-    | { isExternalScene: false; id?: null; key?: null }
-  )
-> => {
+}): Promise<InitializeSceneResult> => {
   const searchParams = new URLSearchParams(window.location.search);
   const id = searchParams.get("id");
+  const projectParam = searchParams.get("project");
   const jsonBackendMatch = window.location.hash.match(
     /^#json=([a-zA-Z0-9_-]+),([a-zA-Z0-9_-]+)$/,
   );
   const externalUrlMatch = window.location.hash.match(/^#url=(.*)$/);
 
   const localDataState = importFromLocalStorage();
+
+  let roomLinkData = getCollaborationLinkData(window.location.href);
+  const isExternalScene = !!(id || jsonBackendMatch || roomLinkData);
 
   let scene: Omit<
     RestoredDataState,
@@ -252,16 +303,68 @@ const initializeScene = async (opts: {
     "files"
   > & {
     scrollToContent?: boolean;
-  } = {
-    elements: restoreElements(localDataState?.elements, null, {
+  };
+  let initialFiles: BinaryFiles = {};
+  let hydratedScene: LoadedProjectScene | null = null;
+
+  if (!isExternalScene) {
+    const projectFromUrl = getHbProjectIdFromLocation();
+    if (projectFromUrl) {
+      setActiveProjectId(projectFromUrl);
+    }
+    const { projectId, scene: projectScene } = await resolveProjectFromQuery(
+      projectParam,
+    );
+    setActiveProjectId(projectId);
+    const idbFiles = await loadProjectSceneFilesFromStore(
+      projectScene.elements,
+    );
+    initialFiles = { ...idbFiles, ...(projectScene.files ?? {}) };
+    const projectName = resolveStoredProjectName(
+      undefined,
+      projectScene.appState.name,
+    );
+    const projectAppState = {
+      ...projectScene.appState,
+      name: projectName,
+    };
+    const restoredElements = restoreElements(projectScene.elements, null, {
       repairBindings: true,
       deleteInvisibleElements: true,
-    }),
-    appState: restoreAppState(localDataState?.appState, null),
-  };
-
-  let roomLinkData = getCollaborationLinkData(window.location.href);
-  const isExternalScene = !!(id || jsonBackendMatch || roomLinkData);
+    });
+    const sanitizedElements = sanitizeCanvasSceneElements(
+      restoredElements,
+      initialFiles,
+    );
+    scene = {
+      elements: sanitizedElements,
+      appState: projectAppState,
+    };
+    hydratedScene = {
+      elements: projectScene.elements,
+      appState: projectAppState,
+      files: initialFiles,
+    };
+    if (projectParam === "new") {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("project");
+      window.history.replaceState(
+        {},
+        APP_NAME,
+        `${url.pathname}${url.search}${url.hash}`,
+      );
+    }
+  } else {
+    scene = {
+      elements: restoreElements(localDataState?.elements, null, {
+        repairBindings: true,
+        deleteInvisibleElements: true,
+      }),
+      appState: appStateWithoutFocusSelection(
+        restoreAppState(localDataState?.appState, null),
+      ),
+    };
+  }
   if (isExternalScene) {
     if (
       // don't prompt if scene is empty
@@ -285,11 +388,13 @@ const initializeScene = async (opts: {
             }),
             localDataState?.elements,
           ),
-          appState: restoreAppState(
-            imported.appState,
-            // local appState when importing from backend to ensure we restore
-            // localStorage user settings which we do not persist on server.
-            localDataState?.appState,
+          appState: appStateWithoutFocusSelection(
+            restoreAppState(
+              imported.appState,
+              // local appState when importing from backend to ensure we restore
+              // localStorage user settings which we do not persist on server.
+              localDataState?.appState,
+            ),
           ),
         };
       }
@@ -325,7 +430,12 @@ const initializeScene = async (opts: {
         !scene.elements.length ||
         (await openConfirmModal(shareableLinkConfirmDialog))
       ) {
-        return { scene: data, isExternalScene };
+        return {
+          scene: data,
+          initialFiles: {},
+          hydratedScene: null,
+          isExternalScene,
+        };
       }
     } catch (error: any) {
       return {
@@ -334,6 +444,8 @@ const initializeScene = async (opts: {
             errorMessage: t("alerts.invalidSceneUrl"),
           },
         },
+        initialFiles: {},
+        hydratedScene: null,
         isExternalScene,
       };
     }
@@ -371,6 +483,8 @@ const initializeScene = async (opts: {
       isExternalScene: true,
       id: roomLinkData.roomId,
       key: roomLinkData.roomKey,
+      initialFiles: {},
+      hydratedScene: null,
     };
   } else if (scene) {
     return isExternalScene && jsonBackendMatch
@@ -379,13 +493,60 @@ const initializeScene = async (opts: {
           isExternalScene,
           id: jsonBackendMatch[1],
           key: jsonBackendMatch[2],
+          initialFiles: {},
+          hydratedScene: null,
         }
-      : { scene, isExternalScene: false };
+      : { scene, isExternalScene: false, initialFiles, hydratedScene };
   }
-  return { scene: null, isExternalScene: false };
+  return {
+    scene: null,
+    isExternalScene: false,
+    initialFiles: {},
+    hydratedScene: null,
+  };
 };
 
-const ExcalidrawWrapper = () => {
+const waitForExcalidrawInitialLoadReady = (
+  excalidrawAPI: ExcalidrawImperativeAPI,
+): Promise<void> =>
+  new Promise((resolve) => {
+    if (excalidrawAPI.isDestroyed) {
+      resolve();
+      return;
+    }
+    const tick = () => {
+      if (excalidrawAPI.isDestroyed) {
+        resolve();
+        return;
+      }
+      const { isLoading, width, height } = excalidrawAPI.getAppState();
+      if (!isLoading && width > 0 && height > 0) {
+        resolve();
+        return;
+      }
+      requestAnimationFrame(tick);
+    };
+    tick();
+  });
+
+const finishInitialCanvasLoadSaveGate = (
+  excalidrawAPI: ExcalidrawImperativeAPI,
+) => {
+  const projectId = resolveHbProjectIdForApi();
+  LocalData.cancelPendingSave();
+  if (projectId) {
+    markHbProjectSceneSyncedFromServer(
+      projectId,
+      excalidrawAPI.getSceneElementsIncludingDeleted(),
+      excalidrawAPI.getAppState(),
+      excalidrawAPI.getFiles(),
+    );
+  }
+  setHbProjectSceneSyncAllowed(true);
+  LocalData.resumeSave("initialLoad");
+};
+
+export const ExcalidrawWrapper = () => {
   const excalidrawAPI = useExcalidrawAPI();
 
   const [errorMessage, setErrorMessage] = useState("");
@@ -401,6 +562,27 @@ const ExcalidrawWrapper = () => {
   const initialStatePromiseRef = useRef<{
     promise: ResolvablePromise<ExcalidrawInitialDataState | null>;
   }>({ promise: null! });
+  const initialStateSettledRef = useRef(false);
+  const canvasInitGenerationRef = useRef(0);
+
+  const resolveInitialState = useCallback(
+    (value: ExcalidrawInitialDataState | null) => {
+      if (initialStateSettledRef.current) {
+        return;
+      }
+      initialStateSettledRef.current = true;
+      initialStatePromiseRef.current.promise?.resolve(value);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    return () => {
+      canvasBootstrapReadyRef.current = false;
+      clearAllDesignAssistantPlaceholderDotSpins();
+    };
+  }, []);
+
   if (!initialStatePromiseRef.current.promise) {
     initialStatePromiseRef.current.promise =
       resolvablePromise<ExcalidrawInitialDataState | null>();
@@ -432,11 +614,66 @@ const ExcalidrawWrapper = () => {
 
   const [, forceRefresh] = useState(false);
   const [designAssistantOpen, setDesignAssistantOpen] = useState(true);
+  const [initialGenerationOptions, setInitialGenerationOptions] = useState<
+    Partial<ChatPanelGenerationOptions> | undefined
+  >();
+  const [initialComposerSegments, setInitialComposerSegments] = useState<
+    readonly UserMessageSegment[] | undefined
+  >();
+  const [initialSelectedSkillBookId, setInitialSelectedSkillBookId] = useState<
+    string | undefined
+  >();
+  const [initialSelectedSkillBookName, setInitialSelectedSkillBookName] =
+    useState<string | undefined>();
+  const [initialComposerAutoSend, setInitialComposerAutoSend] = useState(false);
+  const [initialHistoryListLoading, setInitialHistoryListLoading] = useState(
+    () => !!resolveHbProjectIdForApi(),
+  );
+  /** 首屏场景 hydrate / 清临时占位完成前为 false；首页 autoSend 须等其为 true */
+  const [canvasBootstrapReady, setCanvasBootstrapReady] = useState(false);
+  const canvasBootstrapReadyRef = useRef(false);
+
+  useEffect(() => {
+    const pending = consumeHomePendingPrompt();
+    if (!pending) {
+      setInitialComposerAutoSend(false);
+      setInitialGenerationOptions(undefined);
+      setInitialComposerSegments(undefined);
+      setInitialSelectedSkillBookId(undefined);
+      setInitialSelectedSkillBookName(undefined);
+      return;
+    }
+    if (hasHomePendingComposerContent(pending)) {
+      setDesignAssistantOpen(true);
+    }
+    if (pending.autoSend) {
+      setInitialComposerAutoSend(true);
+    }
+    setInitialComposerSegments(pending.composerSegments);
+    if (pending.selectedSkillBookId) {
+      setInitialSelectedSkillBookId(pending.selectedSkillBookId);
+    }
+    if (pending.selectedSkillBookName) {
+      setInitialSelectedSkillBookName(pending.selectedSkillBookName);
+    }
+    const patch = homePendingToGenerationOptionsPatch(pending);
+    if (Object.keys(patch).length > 0) {
+      setInitialGenerationOptions(patch);
+    }
+  }, []);
 
   useEffect(() => {
     registerAppToastApi(excalidrawAPI);
     return () => registerAppToastApi(null);
   }, [excalidrawAPI]);
+
+  useEffect(() => {
+    const onUnauthorized = () => setDesignAssistantOpen(false);
+    window.addEventListener(APP_V1_UNAUTHORIZED_EVENT, onUnauthorized);
+    return () => {
+      window.removeEventListener(APP_V1_UNAUTHORIZED_EVENT, onUnauthorized);
+    };
+  }, []);
 
   useEffect(() => {
     if (isDevEnv()) {
@@ -457,83 +694,97 @@ const ExcalidrawWrapper = () => {
   // Hoisted loadImages
   // ---------------------------------------------------------------------------
   const loadImages = useCallback(
-    (data: ResolutionType<typeof initializeScene>, isInitialLoad = false) => {
+    (
+      data: ResolutionType<typeof initializeScene>,
+      isInitialLoad = false,
+      whenStillCurrent?: () => boolean,
+    ): Promise<void> => {
+      const shouldApply = () => (whenStillCurrent ? whenStillCurrent() : true);
       if (!data.scene || !excalidrawAPI) {
-        return;
+        return Promise.resolve();
       }
 
       if (collabAPI?.isCollaborating()) {
-        if (data.scene.elements) {
-          collabAPI
-            .fetchImageFilesFromFirebase({
-              elements: data.scene.elements,
-              forceFetchFiles: true,
-            })
-            .then(({ loadedFiles, erroredFiles }) => {
-              excalidrawAPI.addFiles(loadedFiles);
-              updateStaleImageStatuses({
-                excalidrawAPI,
-                erroredFiles,
-                elements: excalidrawAPI.getSceneElementsIncludingDeleted(),
-              });
-            });
+        if (!data.scene.elements) {
+          return Promise.resolve();
         }
-      } else {
-        const fileIds =
-          data.scene.elements?.reduce((acc, element) => {
-            if (isInitializedImageElement(element)) {
-              return acc.concat(element.fileId);
+        return collabAPI
+          .fetchImageFilesFromFirebase({
+            elements: data.scene.elements,
+            forceFetchFiles: true,
+          })
+          .then(({ loadedFiles, erroredFiles }) => {
+            if (!shouldApply()) {
+              return;
             }
-            return acc;
-          }, [] as FileId[]) || [];
-
-        if (data.isExternalScene) {
-          if (fileIds.length) {
-            // Direct Firebase call (not through FileManager), so track manually
-            FileStatusStore.updateStatuses(
-              fileIds.map((id) => [id, "loading"]),
-            );
-          }
-          loadFilesFromFirebase(
-            `${FIREBASE_STORAGE_PREFIXES.shareLinkFiles}/${data.id}`,
-            data.key,
-            fileIds,
-          ).then(({ loadedFiles, erroredFiles }) => {
             excalidrawAPI.addFiles(loadedFiles);
             updateStaleImageStatuses({
               excalidrawAPI,
               erroredFiles,
               elements: excalidrawAPI.getSceneElementsIncludingDeleted(),
             });
-            FileStatusStore.updateStatuses([
-              ...loadedFiles.map((f) => [f.id, "loaded"] as [FileId, "loaded"]),
-              ...[...erroredFiles.keys()].map(
-                (id) => [id, "error"] as [FileId, "error"],
-              ),
-            ]);
           });
-        } else if (isInitialLoad) {
-          if (fileIds.length) {
-            LocalData.fileStorage
-              .getFiles(fileIds)
-              .then(async ({ loadedFiles, erroredFiles }) => {
-                if (loadedFiles.length) {
-                  excalidrawAPI.addFiles(loadedFiles);
-                }
-                updateStaleImageStatuses({
-                  excalidrawAPI,
-                  erroredFiles,
-                  elements: excalidrawAPI.getSceneElementsIncludingDeleted(),
-                });
-              });
-          }
-          // on fresh load, clear unused files from IDB (from previous
-          // session)
-          LocalData.fileStorage.clearObsoleteFiles({
-            currentFileIds: fileIds,
-          });
-        }
       }
+
+      const fileIds =
+        data.scene.elements?.reduce((acc, element) => {
+          if (isInitializedImageElement(element)) {
+            return acc.concat(element.fileId);
+          }
+          return acc;
+        }, [] as FileId[]) || [];
+
+      if (data.isExternalScene) {
+        if (fileIds.length) {
+          // Direct Firebase call (not through FileManager), so track manually
+          FileStatusStore.updateStatuses(fileIds.map((id) => [id, "loading"]));
+        }
+        return loadFilesFromFirebase(
+          `${FIREBASE_STORAGE_PREFIXES.shareLinkFiles}/${data.id}`,
+          data.key,
+          fileIds,
+        ).then(({ loadedFiles, erroredFiles }) => {
+          if (!shouldApply()) {
+            return;
+          }
+          excalidrawAPI.addFiles(loadedFiles);
+          updateStaleImageStatuses({
+            excalidrawAPI,
+            erroredFiles,
+            elements: excalidrawAPI.getSceneElementsIncludingDeleted(),
+          });
+          FileStatusStore.updateStatuses([
+            ...loadedFiles.map((f) => [f.id, "loaded"] as [FileId, "loaded"]),
+            ...[...erroredFiles.keys()].map(
+              (id) => [id, "error"] as [FileId, "error"],
+            ),
+          ]);
+        });
+      }
+
+      if (isInitialLoad) {
+        const loadFromIdb =
+          fileIds.length > 0
+            ? LocalData.fileStorage
+                .getFiles(fileIds)
+                .then(({ loadedFiles, erroredFiles }) => {
+                  if (!shouldApply()) {
+                    return;
+                  }
+                  if (loadedFiles.length) {
+                    excalidrawAPI.addFiles(loadedFiles);
+                  }
+                  // 首屏勿标 error：与 hydrate 竞态会永久灰底 ×，由 bootstrap 末尾统一 reconcile
+                })
+            : Promise.resolve();
+        // on fresh load, clear unused files from IDB (from previous session)
+        void LocalData.fileStorage.clearObsoleteFiles({
+          currentFileIds: fileIds,
+        });
+        return loadFromIdb;
+      }
+
+      return Promise.resolve();
     },
     [collabAPI, excalidrawAPI],
   );
@@ -543,10 +794,79 @@ const ExcalidrawWrapper = () => {
       return;
     }
 
-    initializeScene({ collabAPI, excalidrawAPI }).then(async (data) => {
-      loadImages(data, /* isInitialLoad */ true);
-      initialStatePromiseRef.current.promise.resolve(data.scene);
-    });
+    let cancelled = false;
+    const initGeneration = ++canvasInitGenerationRef.current;
+    const isCurrentInit = () =>
+      !cancelled && initGeneration === canvasInitGenerationRef.current;
+    canvasBootstrapReadyRef.current = false;
+    setCanvasBootstrapReady(false);
+    setHbProjectSceneSyncAllowed(false);
+    LocalData.pauseSave("initialLoad");
+    LocalData.cancelPendingSave();
+    clearAllDesignAssistantPlaceholderDotSpins();
+
+    void (async () => {
+      const api = excalidrawAPI;
+      try {
+        const data = await initializeScene({ collabAPI, excalidrawAPI: api });
+        if (!isCurrentInit()) {
+          return;
+        }
+
+        resolveInitialState(
+          data.scene ? { ...data.scene, files: data.initialFiles } : null,
+        );
+        await waitForExcalidrawInitialLoadReady(api);
+        if (!isCurrentInit()) {
+          return;
+        }
+
+        await loadImages(data, /* isInitialLoad */ true, isCurrentInit);
+        if (!isCurrentInit()) {
+          return;
+        }
+
+        if (data.hydratedScene) {
+          await applyLoadedProjectSceneToCanvas(api, data.hydratedScene);
+        }
+
+        if (!isCurrentInit()) {
+          return;
+        }
+
+        const sceneFileIds =
+          api.getSceneElementsIncludingDeleted()?.reduce((acc, element) => {
+            if (isInitializedImageElement(element)) {
+              return acc.concat(element.fileId);
+            }
+            return acc;
+          }, [] as FileId[]) ?? [];
+        if (sceneFileIds.length) {
+          void LocalData.fileStorage.clearObsoleteFiles({
+            currentFileIds: sceneFileIds,
+          });
+        }
+
+        await waitForNextPaint();
+        if (!isCurrentInit()) {
+          return;
+        }
+
+        finishInitialCanvasLoadSaveGate(api);
+      } catch (error) {
+        console.error(error);
+        if (isCurrentInit()) {
+          resolveInitialState(null);
+          LocalData.cancelPendingSave();
+          LocalData.resumeSave("initialLoad");
+        }
+      } finally {
+        if (isCurrentInit()) {
+          canvasBootstrapReadyRef.current = true;
+          setCanvasBootstrapReady(true);
+        }
+      }
+    })();
 
     const onHashChange = async (event: HashChangeEvent) => {
       event.preventDefault();
@@ -567,7 +887,9 @@ const ExcalidrawWrapper = () => {
               elements: restoreElements(data.scene.elements, null, {
                 repairBindings: true,
               }),
-              appState: restoreAppState(data.scene.appState, null),
+              appState: appStateWithoutFocusSelection(
+                restoreAppState(data.scene.appState, null),
+              ),
               captureUpdate: CaptureUpdateAction.IMMEDIATELY,
             });
           }
@@ -585,21 +907,26 @@ const ExcalidrawWrapper = () => {
       ) {
         // don't sync if local state is newer or identical to browser state
         if (isBrowserStorageStateNewer(STORAGE_KEYS.VERSION_DATA_STATE)) {
-          const localDataState = importFromLocalStorage();
-          const username = importUsernameFromLocalStorage();
-          setLangCode(getPreferredLanguage());
-          excalidrawAPI.updateScene({
-            ...localDataState,
-            captureUpdate: CaptureUpdateAction.NEVER,
-          });
-          LibraryIndexedDBAdapter.load().then((data) => {
-            if (data) {
-              excalidrawAPI.updateLibrary({
-                libraryItems: data.libraryItems,
-              });
-            }
-          });
-          collabAPI?.setUsername(username || "");
+          if (getActiveProjectId()) {
+            // 多项目模式：场景在 IndexedDB；勿用（可能为空的）legacy localStorage 覆盖当前画布
+            acknowledgeBrowserStorageVersion(STORAGE_KEYS.VERSION_DATA_STATE);
+          } else {
+            const localDataState = importFromLocalStorage();
+            const username = importUsernameFromLocalStorage();
+            setLangCode(getPreferredLanguage());
+            excalidrawAPI.updateScene({
+              ...localDataState,
+              captureUpdate: CaptureUpdateAction.NEVER,
+            });
+            LibraryIndexedDBAdapter.load().then((data) => {
+              if (data) {
+                excalidrawAPI.updateLibrary({
+                  libraryItems: data.libraryItems,
+                });
+              }
+            });
+            collabAPI?.setUsername(username || "");
+          }
         }
 
         if (isBrowserStorageStateNewer(STORAGE_KEYS.VERSION_FILES)) {
@@ -623,6 +950,9 @@ const ExcalidrawWrapper = () => {
                 if (loadedFiles.length) {
                   excalidrawAPI.addFiles(loadedFiles);
                 }
+                if (!canvasBootstrapReadyRef.current) {
+                  return;
+                }
                 updateStaleImageStatuses({
                   excalidrawAPI,
                   erroredFiles,
@@ -635,12 +965,18 @@ const ExcalidrawWrapper = () => {
     }, SYNC_BROWSER_TABS_TIMEOUT);
 
     const onUnload = () => {
+      if (!canvasBootstrapReadyRef.current) {
+        return;
+      }
       LocalData.flushSave();
     };
 
     const visibilityChange = (event: FocusEvent | Event) => {
       if (event.type === EVENT.BLUR || document.hidden) {
-        LocalData.flushSave();
+        if (canvasBootstrapReadyRef.current) {
+          LocalData.flushSave();
+          void flushHbProjectSceneSync();
+        }
       }
       if (
         event.type === EVENT.VISIBILITY_CHANGE ||
@@ -656,6 +992,12 @@ const ExcalidrawWrapper = () => {
     document.addEventListener(EVENT.VISIBILITY_CHANGE, visibilityChange, false);
     window.addEventListener(EVENT.FOCUS, visibilityChange, false);
     return () => {
+      cancelled = true;
+      setCanvasBootstrapReady(false);
+      setHbProjectSceneSyncAllowed(false);
+      LocalData.cancelPendingSave();
+      LocalData.resumeSave("initialLoad");
+      resolveInitialState(null);
       window.removeEventListener(EVENT.HASHCHANGE, onHashChange, false);
       window.removeEventListener(EVENT.UNLOAD, onUnload, false);
       window.removeEventListener(EVENT.BLUR, visibilityChange, false);
@@ -666,11 +1008,28 @@ const ExcalidrawWrapper = () => {
         false,
       );
     };
-  }, [isCollabDisabled, collabAPI, excalidrawAPI, setLangCode, loadImages]);
+    // 勿把 loadImages 放进 deps：其引用随 collabAPI 变，会重复 initializeScene → 重复 project/detail
+  }, [isCollabDisabled, collabAPI, excalidrawAPI, resolveInitialState]);
 
   useEffect(() => {
     const unloadHandler = (event: BeforeUnloadEvent) => {
+      if (!canvasBootstrapReadyRef.current) {
+        LocalData.cancelPendingSave();
+        return;
+      }
+
       LocalData.flushSave();
+      void flushHbProjectSceneSync();
+
+      const projectId = resolveHbProjectIdForApi();
+      if (projectId && excalidrawAPI) {
+        keepaliveHbProjectSceneSync(
+          projectId,
+          excalidrawAPI.getSceneElementsIncludingDeleted(),
+          excalidrawAPI.getAppState(),
+          excalidrawAPI.getFiles(),
+        );
+      }
 
       if (
         excalidrawAPI &&
@@ -813,18 +1172,155 @@ const ExcalidrawWrapper = () => {
     [setShareDialogState],
   );
 
-  const validateEmbeddable = useCallback(
-    (link: string) => validateDesignAssistantEmbeddable(link),
-    [],
-  );
+  const validateEmbeddable = useCallback((link: string) => {
+    if (isCanvasMdEmbeddableLink(link)) {
+      return true;
+    }
+    return validateDesignAssistantEmbeddable(link);
+  }, []);
 
   const renderEmbeddable = useCallback(
     (
       element: Parameters<NonNullable<ExcalidrawProps["renderEmbeddable"]>>[0],
       appState: Parameters<NonNullable<ExcalidrawProps["renderEmbeddable"]>>[1],
-    ) => renderDesignAssistantVideoEmbeddable(element, appState, excalidrawAPI),
+    ) => {
+      const md = renderCanvasMdEmbeddable(element, appState, excalidrawAPI);
+      if (md) {
+        return md;
+      }
+      return renderDesignAssistantVideoEmbeddable(
+        element,
+        appState,
+        excalidrawAPI,
+      );
+    },
     [excalidrawAPI],
   );
+
+  const renderToolbarAddon = useCallback(
+    () => (
+      <>
+        <CanvasMediaToolbarFlyout excalidrawAPI={excalidrawAPI} />
+        <CanvasMdToolbarButton excalidrawAPI={excalidrawAPI} />
+      </>
+    ),
+    [excalidrawAPI],
+  );
+
+  const handleToolbarGenerationMediaType = useCallback(
+    async (type: ChatPanelGenerationOptions["type"]) => {
+      if (!excalidrawAPI || excalidrawAPI.isDestroyed) {
+        return;
+      }
+      if (type === "image" || type === "video") {
+        await insertCanvasImageGenerator(excalidrawAPI, type);
+        return;
+      }
+      setDesignAssistantOpen(true);
+      setInitialGenerationOptions({ type });
+    },
+    [excalidrawAPI],
+  );
+
+  const renderBeforeExtraTools = useCallback(
+    () => (
+      <CanvasAiGenerateToolbarButtons
+        onSelectMediaType={handleToolbarGenerationMediaType}
+      />
+    ),
+    [handleToolbarGenerationMediaType],
+  );
+
+  const assistantImageToolbarFlowHint = useAtomValue(
+    assistantImageToolbarFlowHintAtom,
+  );
+
+  const getToolbarHint = useCallback(
+    () => assistantImageToolbarFlowHint,
+    [assistantImageToolbarFlowHint],
+  );
+
+  const onElementDoubleClick = useCallback(
+    (
+      element: Parameters<
+        NonNullable<ExcalidrawProps["onElementDoubleClick"]>
+      >[0],
+    ) => {
+      if (isQinghuiCanvasMdEmbeddableElement(element)) {
+        appJotaiStore.set(canvasMdEditElementIdAtom, element.id);
+        return true;
+      }
+      return false;
+    },
+    [],
+  );
+
+  const onPointerUp = useCallback(
+    (
+      _activeTool: AppState["activeTool"],
+      pointerDownState: PointerDownState,
+    ) => {
+      if (
+        !excalidrawAPI ||
+        excalidrawAPI.isDestroyed ||
+        !pointerDownState.resize.isResizing
+      ) {
+        return;
+      }
+
+      const selectedElementIds = excalidrawAPI.getAppState().selectedElementIds;
+      let didSyncMdDimensions = false;
+      for (const element of excalidrawAPI.getSceneElements()) {
+        if (
+          element.isDeleted ||
+          !selectedElementIds[element.id] ||
+          !isQinghuiCanvasMdEmbeddableElement(element)
+        ) {
+          continue;
+        }
+        if (
+          syncCanvasMdLockedSceneDimensionsFromElement(
+            excalidrawAPI,
+            element.id,
+          )
+        ) {
+          didSyncMdDimensions = true;
+        }
+      }
+      if (didSyncMdDimensions && canvasBootstrapReadyRef.current) {
+        LocalData.flushSave();
+        void flushHbProjectSceneSync();
+      }
+    },
+    [excalidrawAPI],
+  );
+
+  const isImageCropDisabled = useCallback(
+    (element: ExcalidrawImageElement) =>
+      isImageCropBlockedForCanvasElement(element),
+    [],
+  );
+
+  const canvasMdEditingElementId = useAtomValue(canvasMdEditElementIdAtom);
+
+  const getEditingEmbeddableElementId = useCallback(
+    () => canvasMdEditingElementId,
+    [canvasMdEditingElementId],
+  );
+
+  useEffect(() => {
+    if (!excalidrawAPI || excalidrawAPI.isDestroyed) {
+      return;
+    }
+    const current = excalidrawAPI.getAppState().editingCanvasMdElementId;
+    if (current === canvasMdEditingElementId) {
+      return;
+    }
+    excalidrawAPI.updateScene({
+      appState: { editingCanvasMdElementId: canvasMdEditingElementId },
+      captureUpdate: CaptureUpdateAction.EVENTUALLY,
+    });
+  }, [canvasMdEditingElementId, excalidrawAPI]);
 
   // ---------------------------------------------------------------------------
   // onExport — intercepts file save to wait for pending image loads
@@ -946,182 +1442,224 @@ const ExcalidrawWrapper = () => {
   */
 
   return (
-    <div
-      style={{ height: "100%" }}
-      className={clsx("excalidraw-app", {
-        "is-collaborating": isCollaborating,
-      })}
-    >
-      <Excalidraw
-        onChange={onChange}
-        onExport={onExport}
-        validateEmbeddable={validateEmbeddable}
-        renderEmbeddable={renderEmbeddable}
-        prepareImageFileForInsert={prepareImageFileForInsert}
-        initialData={initialStatePromiseRef.current.promise}
-        isCollaborating={isCollaborating}
-        onPointerUpdate={collabAPI?.onPointerUpdate}
-        UIOptions={{
-          canvasActions: {
-            toggleTheme: true,
-            export: {
-              onExportToBackend,
-              renderCustomUI: excalidrawAPI
-                ? (elements, appState, files) => {
-                    return (
-                      <ExportToExcalidrawPlus
-                        elements={elements}
-                        appState={appState}
-                        files={files}
-                        name={excalidrawAPI.getName()}
-                        onError={(error) => {
-                          excalidrawAPI?.updateScene({
-                            appState: {
-                              errorMessage: error.message,
-                            },
-                          });
-                        }}
-                        onSuccess={() => {
-                          excalidrawAPI.updateScene({
-                            appState: { openDialog: null },
-                          });
-                        }}
-                      />
-                    );
-                  }
-                : undefined,
-            },
-          },
-        }}
-        langCode={langCode}
-        renderCustomStats={renderCustomStats}
-        detectScroll={false}
-        handleKeyboardGlobally={true}
-        autoFocus={true}
-        theme={editorTheme}
-        renderTopLeftUI={(isMobile) => (
-          <AppApiKeyConfigControl isMobile={isMobile} />
-        )}
-        renderTopRightUI={(isMobile) => {
-          const showCollabExtras = !isMobile && collabAPI && !isCollabDisabled;
-
-          return (
-            <div className="excalidraw-ui-top-right">
-              {showCollabExtras && collabError.message && (
-                <CollabError collabError={collabError} />
-              )}
-              <DesignAssistantToggle
-                open={designAssistantOpen}
-                onToggle={() => setDesignAssistantOpen((open) => !open)}
+    <DesignAssistantPanelSlideProvider open={designAssistantOpen}>
+      <DesignAssistantAppShell isCollaborating={isCollaborating}>
+        <div style={{ height: "100%" }}>
+          <Excalidraw
+            onChange={onChange}
+            onExport={onExport}
+            validateEmbeddable={validateEmbeddable}
+            renderEmbeddable={renderEmbeddable}
+            renderToolbarAddon={renderToolbarAddon}
+            renderBeforeExtraTools={renderBeforeExtraTools}
+            getToolbarHint={getToolbarHint}
+            onElementDoubleClick={onElementDoubleClick}
+            onPointerUp={onPointerUp}
+            getEditingEmbeddableElementId={getEditingEmbeddableElementId}
+            getImageElementCanvasFilter={
+              getImageElementCanvasFilterForDesignAssistant
+            }
+            isImageCropDisabled={isImageCropDisabled}
+            prepareBinaryFilesForExport={prepareDesignAssistantFilesForExport}
+            prepareImageFileForInsert={prepareImageFileForInsert}
+            initialData={initialStatePromiseRef.current.promise}
+            isCollaborating={isCollaborating}
+            onPointerUpdate={collabAPI?.onPointerUpdate}
+            UIOptions={{
+              /** 首页已移除 Excalidraw 欢迎屏；空画布时不要自动打开欢迎层 */
+              welcomeScreen: false,
+              canvasActions: {
+                toggleTheme: true,
+                export: {
+                  onExportToBackend,
+                },
+              },
+            }}
+            langCode={langCode}
+            renderCustomStats={renderCustomStats}
+            detectScroll={false}
+            handleKeyboardGlobally={true}
+            autoFocus={true}
+            theme={editorTheme}
+            onThemeChange={setAppTheme}
+            renderTopLeftUI={(isMobile) => (
+              <AppCanvasProjectTitle
+                isMobile={isMobile}
+                sceneReady={canvasBootstrapReady}
               />
-            </div>
-          );
-        }}
-        onLinkOpen={(element, event) => {
-          if (element.link && isElementLink(element.link)) {
-            event.preventDefault();
-            excalidrawAPI?.scrollToContent(element.link, { animate: true });
-          }
-        }}
-      >
-        <AppMainMenu
-          onCollabDialogOpen={onCollabDialogOpen}
-          isCollaborating={isCollaborating}
-          isCollabEnabled={!isCollabDisabled}
-          theme={appTheme}
-          setTheme={(theme) => setAppTheme(theme)}
-          refresh={() => forceRefresh((prev) => !prev)}
-        />
-        {/* <AppWelcomeScreen
+            )}
+            renderTopRightUI={(isMobile) => {
+              const showCollabExtras =
+                !isMobile && collabAPI && !isCollabDisabled;
+
+              return (
+                <div className="excalidraw-ui-top-right">
+                  {showCollabExtras && collabError.message && (
+                    <CollabError collabError={collabError} />
+                  )}
+                  <div className="design-assistant-top-right-cluster">
+                    <AppCanvasCreditsBadge />
+                    <DesignAssistantToggle
+                      open={designAssistantOpen}
+                      onToggle={() => setDesignAssistantOpen((open) => !open)}
+                    />
+                  </div>
+                </div>
+              );
+            }}
+            onLinkOpen={(element, event) => {
+              if (element.link && isElementLink(element.link)) {
+                event.preventDefault();
+                excalidrawAPI?.scrollToContent(element.link, { animate: true });
+              }
+            }}
+          >
+            <AppMainMenu
+              onCollabDialogOpen={onCollabDialogOpen}
+              isCollaborating={isCollaborating}
+              isCollabEnabled={!isCollabDisabled}
+              theme={appTheme}
+              refresh={() => forceRefresh((prev) => !prev)}
+            />
+            {/* <AppWelcomeScreen
           onCollabDialogOpen={onCollabDialogOpen}
           isCollabEnabled={!isCollabDisabled}
         /> */}
-        <OverwriteConfirmDialog>
-          <OverwriteConfirmDialog.Actions.ExportToImage />
-          <OverwriteConfirmDialog.Actions.SaveToDisk />
-          {excalidrawAPI && (
-            <OverwriteConfirmDialog.Action
-              title={t("overwriteConfirm.action.excalidrawPlus.title")}
-              actionLabel={t("overwriteConfirm.action.excalidrawPlus.button")}
-              onClick={() => {
-                exportToExcalidrawPlus(
-                  excalidrawAPI.getSceneElements(),
-                  excalidrawAPI.getAppState(),
-                  excalidrawAPI.getFiles(),
-                  excalidrawAPI.getName(),
-                );
-              }}
-            >
-              {t("overwriteConfirm.action.excalidrawPlus.description")}
-            </OverwriteConfirmDialog.Action>
-          )}
-        </OverwriteConfirmDialog>
-        <AppFooter onChange={() => excalidrawAPI?.refresh()} />
-        {excalidrawAPI && <AIComponents excalidrawAPI={excalidrawAPI} />}
-        {excalidrawAPI && (
-          <DesignAssistantCanvasImageLabels excalidrawAPI={excalidrawAPI} />
-        )}
-        {excalidrawAPI && (
-          <DesignAssistantCanvasVideoLabels excalidrawAPI={excalidrawAPI} />
-        )}
+            <OverwriteConfirmDialog>
+              <OverwriteConfirmDialog.Actions.ExportToImage />
+              <OverwriteConfirmDialog.Actions.SaveToDisk />
+              {excalidrawAPI && (
+                <OverwriteConfirmDialog.Action
+                  title={t("overwriteConfirm.action.excalidrawPlus.title")}
+                  actionLabel={t(
+                    "overwriteConfirm.action.excalidrawPlus.button",
+                  )}
+                  onClick={() => {
+                    exportToExcalidrawPlus(
+                      excalidrawAPI.getSceneElements(),
+                      excalidrawAPI.getAppState(),
+                      excalidrawAPI.getFiles(),
+                      excalidrawAPI.getName(),
+                    );
+                  }}
+                >
+                  {t("overwriteConfirm.action.excalidrawPlus.description")}
+                </OverwriteConfirmDialog.Action>
+              )}
+            </OverwriteConfirmDialog>
+            <AppFooter onChange={() => excalidrawAPI?.refresh()} />
+            {excalidrawAPI && <AIComponents excalidrawAPI={excalidrawAPI} />}
+            {excalidrawAPI && (
+              <DesignAssistantCanvasImageLabels excalidrawAPI={excalidrawAPI} />
+            )}
+            {excalidrawAPI && (
+              <DesignAssistantCanvasGeneratingStatusOverlay
+                excalidrawAPI={excalidrawAPI}
+              />
+            )}
+            {excalidrawAPI && (
+              <CanvasImageGeneratorOverlay excalidrawAPI={excalidrawAPI} />
+            )}
+            {excalidrawAPI && (
+              <DesignAssistantImageAdjustOverlays
+                excalidrawAPI={excalidrawAPI}
+              />
+            )}
+            {excalidrawAPI && (
+              <DesignAssistantCanvasVideoLabels excalidrawAPI={excalidrawAPI} />
+            )}
 
-        {/* 与工具栏 Generate 一致：暂时隐藏「文字至图表」隧道入口 */}
-        {/* <TTDDialogTrigger /> */}
-        {isCollaborating && isOffline && (
-          <div className="alertalert--warning">
-            {t("alerts.collabOfflineWarning")}
-          </div>
-        )}
-        {localStorageQuotaExceeded && (
-          <div className="alert alert--danger">
-            {t("alerts.localStorageQuotaExceeded")}
-          </div>
-        )}
-        {latestShareableLink && (
-          <ShareableLinkDialog
-            link={latestShareableLink}
-            onCloseRequest={() => setLatestShareableLink(null)}
-            setErrorMessage={setErrorMessage}
-          />
-        )}
-        {excalidrawAPI && !isCollabDisabled && (
-          <Collab excalidrawAPI={excalidrawAPI} />
-        )}
+            {/* 与工具栏 Generate 一致：暂时隐藏「文字至图表」隧道入口 */}
+            {/* <TTDDialogTrigger /> */}
+            {isCollaborating && isOffline && (
+              <div className="alertalert--warning">
+                {t("alerts.collabOfflineWarning")}
+              </div>
+            )}
+            {localStorageQuotaExceeded && (
+              <div className="alert alert--danger">
+                {t("alerts.localStorageQuotaExceeded")}
+              </div>
+            )}
+            {latestShareableLink && (
+              <ShareableLinkDialog
+                link={latestShareableLink}
+                onCloseRequest={() => setLatestShareableLink(null)}
+                setErrorMessage={setErrorMessage}
+              />
+            )}
+            {excalidrawAPI && !isCollabDisabled && (
+              <Collab excalidrawAPI={excalidrawAPI} />
+            )}
 
-        <DesignAssistantModal
-          open={designAssistantOpen}
-          onClose={() => setDesignAssistantOpen(false)}
-          excalidrawAPI={excalidrawAPI}
-        />
-
-        <ShareDialog
-          collabAPI={collabAPI}
-          onExportToBackend={async () => {
-            if (excalidrawAPI) {
-              try {
-                await onExportToBackend(
-                  excalidrawAPI.getSceneElements(),
-                  excalidrawAPI.getAppState(),
-                  excalidrawAPI.getFiles(),
-                );
-              } catch (error: any) {
-                setErrorMessage(error.message);
+            <DesignAssistantModal
+              open={designAssistantOpen}
+              onClose={() => setDesignAssistantOpen(false)}
+              excalidrawAPI={excalidrawAPI}
+              initialGenerationOptions={initialGenerationOptions}
+              onInitialGenerationOptionsApplied={() =>
+                setInitialGenerationOptions(undefined)
               }
-            }
-          }}
-        />
+              initialComposerSegments={initialComposerSegments}
+              onInitialComposerSegmentsApplied={() =>
+                setInitialComposerSegments(undefined)
+              }
+              initialSelectedSkillBookId={initialSelectedSkillBookId}
+              onInitialSelectedSkillBookIdApplied={() =>
+                setInitialSelectedSkillBookId(undefined)
+              }
+              initialSelectedSkillBookName={initialSelectedSkillBookName}
+              onInitialSelectedSkillBookNameApplied={() =>
+                setInitialSelectedSkillBookName(undefined)
+              }
+              initialComposerAutoSend={initialComposerAutoSend}
+              onInitialComposerAutoSendApplied={() => {
+                clearHomePendingPrompt();
+                setInitialComposerAutoSend(false);
+                setInitialGenerationOptions(undefined);
+                setInitialComposerSegments(undefined);
+                setInitialSelectedSkillBookId(undefined);
+                setInitialSelectedSkillBookName(undefined);
+              }}
+              initialHistoryListGatePending={
+                initialHistoryListLoading || !canvasBootstrapReady
+              }
+              onInitialHistoryListLoadingChange={setInitialHistoryListLoading}
+            />
 
-        <AppSidebar />
+            <ShareDialog
+              collabAPI={collabAPI}
+              onExportToBackend={async () => {
+                if (excalidrawAPI) {
+                  try {
+                    await onExportToBackend(
+                      excalidrawAPI.getSceneElements(),
+                      excalidrawAPI.getAppState(),
+                      excalidrawAPI.getFiles(),
+                    );
+                  } catch (error: any) {
+                    setErrorMessage(error.message);
+                  }
+                }
+              }}
+            />
 
-        {errorMessage && (
-          <ErrorDialog onClose={() => setErrorMessage("")}>
-            {errorMessage}
-          </ErrorDialog>
-        )}
+            <AppSidebar />
+            <CanvasSearchMediaProvider />
 
-        <CommandPalette
-          customCommandPaletteItems={[
-            /* 隐藏命令面板「App」分组：取消注释即可恢复
+            <HomeApiKeyConfigDialog />
+            <HomeCreditsDetailDialog />
+
+            {errorMessage && (
+              <ErrorDialog onClose={() => setErrorMessage("")}>
+                {errorMessage}
+              </ErrorDialog>
+            )}
+
+            <CommandPalette
+              customCommandPaletteItems={
+                [
+                  /* 隐藏命令面板「App」分组：取消注释即可恢复
             {
               label: t("labels.liveCollaboration"),
               category: DEFAULT_CATEGORIES.app,
@@ -1184,7 +1722,7 @@ const ExcalidrawWrapper = () => {
               },
             },
             */
-            /* 命令面板底部「Links」分组（GitHub / 关注我们 / Discord / YouTube / Excalidraw+ / Sign up）：暂不展示，取消本段注释即可恢复
+                  /* 命令面板底部「Links」分组（GitHub / 关注我们 / Discord / YouTube / Excalidraw+ / Sign up）：暂不展示，取消本段注释即可恢复
             {
               label: "GitHub",
               icon: GithubIcon,
@@ -1269,7 +1807,7 @@ const ExcalidrawWrapper = () => {
                 ]
               : [ExcalidrawPlusCommand, ExcalidrawPlusAppCommand]),
             */
-            /* 隐藏命令面板「导出到 Excalidraw+」；取消注释即可恢复
+                  /* 隐藏命令面板「导出到 Excalidraw+」；取消注释即可恢复
             {
               label: t("overwriteConfirm.action.excalidrawPlus.button"),
               category: DEFAULT_CATEGORIES.export,
@@ -1288,16 +1826,7 @@ const ExcalidrawWrapper = () => {
               },
             },
             */
-            {
-              ...CommandPalette.defaultItems.toggleTheme,
-              category: DEFAULT_CATEGORIES.editor,
-              perform: () => {
-                setAppTheme(
-                  editorTheme === THEME.DARK ? THEME.LIGHT : THEME.DARK,
-                );
-              },
-            },
-            /* 隐藏命令面板「App」：安装 PWA；取消注释即可恢复
+                  /* 隐藏命令面板「App」：安装 PWA；取消注释即可恢复
             {
               label: t("labels.installPWA"),
               category: DEFAULT_CATEGORIES.app,
@@ -1314,36 +1843,40 @@ const ExcalidrawWrapper = () => {
               },
             },
             */
-          ]}
-        />
-        {isVisualDebuggerEnabled() && excalidrawAPI && (
-          <DebugCanvas
-            appState={excalidrawAPI.getAppState()}
-            scale={window.devicePixelRatio}
-            ref={debugCanvasRef}
-          />
+                ]
+              }
+            />
+            {isVisualDebuggerEnabled() && excalidrawAPI && (
+              <DebugCanvas
+                appState={excalidrawAPI.getAppState()}
+                scale={window.devicePixelRatio}
+                ref={debugCanvasRef}
+              />
+            )}
+          </Excalidraw>
+        </div>
+        {initialHistoryListLoading && (
+          <div
+            className="home-entry-canvas-loading home-entry-canvas-loading--overlay"
+            role="status"
+            aria-live="polite"
+            aria-busy="true"
+          >
+            加载画布…
+          </div>
         )}
-      </Excalidraw>
-    </div>
+      </DesignAssistantAppShell>
+    </DesignAssistantPanelSlideProvider>
   );
 };
 
-const ExcalidrawApp = () => {
-  const isCloudExportWindow =
-    window.location.pathname === "/excalidraw-plus-export";
-  if (isCloudExportWindow) {
-    return <ExcalidrawPlusIframeExport />;
-  }
-
-  return (
-    <TopErrorBoundary>
-      <Provider store={appJotaiStore}>
-        <ExcalidrawAPIProvider>
-          <ExcalidrawWrapper />
-        </ExcalidrawAPIProvider>
-      </Provider>
-    </TopErrorBoundary>
-  );
-};
+/** 测试与旧引用仍从 App 默认导出挂载画布 */
+const ExcalidrawApp = () => (
+  <Provider store={appJotaiStore}>
+    <ExcalidrawAPIProvider>
+      <ExcalidrawWrapper />
+    </ExcalidrawAPIProvider>
+  </Provider>
+);
 
 export default ExcalidrawApp;

@@ -1,6 +1,6 @@
 import clsx from "clsx";
-import { useRef, useState } from "react";
-import { Popover } from "radix-ui";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { HoverCard, Popover } from "radix-ui";
 
 import {
   CLASSES,
@@ -19,12 +19,15 @@ import {
   isTextElement,
   isArrowElement,
   hasStrokeColor,
+  isDesignAssistantEmbeddableVideoElement,
+  isQinghuiCanvasMdEmbeddableElement,
   toolIsArrow,
 } from "@excalidraw/element";
 
 import type {
   ExcalidrawElement,
   ExcalidrawElementType,
+  ExcalidrawImageElement,
   NonDeletedElementsMap,
   NonDeletedSceneElementsMap,
 } from "@excalidraw/element/types";
@@ -35,6 +38,7 @@ import { alignActionsPredicate } from "../actions/actionAlign";
 import { trackEvent } from "../analytics";
 // import { useTunnels } from "../context/tunnels";
 
+import { isImageCropAllowed } from "../imageCrop";
 import { t } from "../i18n";
 import {
   canChangeRoundness,
@@ -56,6 +60,7 @@ import { getToolbarTools } from "./shapes";
 import "./Actions.scss";
 
 import {
+  useAppProps,
   useEditorInterface,
   useStylesPanelMode,
   useExcalidrawContainer,
@@ -65,11 +70,13 @@ import { ToolButton } from "./ToolButton";
 import {
   ShapesToolbarFlyout,
   getBasicShapesToolbarFlyoutAnchorValue,
+  getToolbarShortcutParts,
   isBasicShapeToolbarGroupMember,
 } from "./ShapesToolbarFlyout";
 import { ToolPopover } from "./ToolPopover";
-import { Tooltip } from "./Tooltip";
-import DropdownMenu from "./dropdownMenu/DropdownMenu";
+import { Tooltip, dismissInstantTooltip } from "./Tooltip";
+import { getDropdownMenuItemClassName } from "./dropdownMenu/common";
+import MenuItemContent from "./dropdownMenu/DropdownMenuItemContent";
 import { PropertiesPopover } from "./PropertiesPopover";
 import {
   EmbedIcon,
@@ -139,6 +146,17 @@ export const canChangeBackgroundColor = (
   );
 };
 
+/** MD / 画布视频：仅展示简化属性栏（透明度、图层、复制/删除） */
+const isSimplifiedCanvasMediaToolbarSelection = (
+  targetElements: ExcalidrawElement[],
+) =>
+  targetElements.length > 0 &&
+  targetElements.every(
+    (element) =>
+      isQinghuiCanvasMdEmbeddableElement(element) ||
+      isDesignAssistantEmbeddableVideoElement(element),
+  );
+
 export const SelectedShapeActions = ({
   appState,
   elementsMap,
@@ -186,10 +204,41 @@ export const SelectedShapeActions = ({
   const showCropEditorAction =
     !appState.croppingElementId &&
     targetElements.length === 1 &&
-    isImageElement(targetElements[0]);
+    isImageCropAllowed(
+      targetElements[0] as ExcalidrawImageElement,
+      app.props.isImageCropDisabled,
+    );
 
   const showAlignActions =
     !isSingleElementBoundContainer && alignActionsPredicate(appState, app);
+
+  if (isSimplifiedCanvasMediaToolbarSelection(targetElements)) {
+    return (
+      <div className="selected-shape-actions">
+        {renderAction("changeOpacity")}
+        <fieldset>
+          <legend>{t("labels.layers")}</legend>
+          <div className="buttonList">
+            {renderAction("sendToBack")}
+            {renderAction("sendBackward")}
+            {renderAction("bringForward")}
+            {renderAction("bringToFront")}
+          </div>
+        </fieldset>
+        {!isEditingTextOrNewElement && (
+          <fieldset>
+            <legend>{t("labels.actions")}</legend>
+            <div className="buttonList">
+              {editorInterface.formFactor !== "phone" &&
+                renderAction("duplicateSelection")}
+              {editorInterface.formFactor !== "phone" &&
+                renderAction("deleteSelectedElements")}
+            </div>
+          </fieldset>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="selected-shape-actions">
@@ -619,6 +668,7 @@ const CombinedExtraActions = ({
   app,
   showDuplicate,
   showDelete,
+  canvasMdOnly,
 }: {
   appState: UIAppState;
   targetElements: ExcalidrawElement[];
@@ -628,6 +678,7 @@ const CombinedExtraActions = ({
   app: AppClassProperties;
   showDuplicate?: boolean;
   showDelete?: boolean;
+  canvasMdOnly?: boolean;
 }) => {
   const isEditingTextOrNewElement = Boolean(
     appState.editingTextElement || appState.newElement,
@@ -635,7 +686,10 @@ const CombinedExtraActions = ({
   const showCropEditorAction =
     !appState.croppingElementId &&
     targetElements.length === 1 &&
-    isImageElement(targetElements[0]);
+    isImageCropAllowed(
+      targetElements[0] as ExcalidrawImageElement,
+      app.props.isImageCropDisabled,
+    );
   const showLinkIcon = targetElements.length === 1;
   const showAlignActions = alignActionsPredicate(appState, app);
   let isSingleElementBoundContainer = false;
@@ -706,7 +760,7 @@ const CombinedExtraActions = ({
                 </div>
               </fieldset>
 
-              {showAlignActions && !isSingleElementBoundContainer && (
+              {!canvasMdOnly && showAlignActions && !isSingleElementBoundContainer && (
                 <fieldset>
                   <legend>{t("labels.align")}</legend>
                   <div className="buttonList">
@@ -747,10 +801,10 @@ const CombinedExtraActions = ({
               <fieldset>
                 <legend>{t("labels.actions")}</legend>
                 <div className="buttonList">
-                  {renderAction("group")}
-                  {renderAction("ungroup")}
-                  {showLinkIcon && renderAction("hyperlink")}
-                  {showCropEditorAction && renderAction("cropEditor")}
+                  {!canvasMdOnly && renderAction("group")}
+                  {!canvasMdOnly && renderAction("ungroup")}
+                  {!canvasMdOnly && showLinkIcon && renderAction("hyperlink")}
+                  {!canvasMdOnly && showCropEditorAction && renderAction("cropEditor")}
                   {showDuplicate && renderAction("duplicateSelection")}
                   {showDelete && renderAction("deleteSelectedElements")}
                 </div>
@@ -814,6 +868,35 @@ export const CompactShapeActions = ({
     targetElements.length === 1 &&
     isLinearElement(targetElements[0]) &&
     !isElbowArrow(targetElements[0]);
+
+  if (isSimplifiedCanvasMediaToolbarSelection(targetElements)) {
+    return (
+      <div className="compact-shape-actions">
+        <div className="compact-action-item">{renderAction("changeOpacity")}</div>
+        {!isEditingTextOrNewElement && (
+          <>
+            <div className="compact-action-item">
+              {renderAction("duplicateSelection")}
+            </div>
+            <div className="compact-action-item">
+              {renderAction("deleteSelectedElements")}
+            </div>
+            <CombinedExtraActions
+              appState={appState}
+              renderAction={renderAction}
+              targetElements={targetElements}
+              setAppState={setAppState}
+              container={container}
+              app={app}
+              showDuplicate={false}
+              showDelete={false}
+              canvasMdOnly
+            />
+          </>
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="compact-shape-actions">
@@ -931,6 +1014,71 @@ export const MobileShapeActions = ({
   const showDeleteOutside = ACTIONS_WIDTH >= MIN_WIDTH + ADDITIONAL_WIDTH;
   const showDuplicateOutside =
     ACTIONS_WIDTH >= MIN_WIDTH + 2 * ADDITIONAL_WIDTH;
+
+  if (isSimplifiedCanvasMediaToolbarSelection(targetElements)) {
+    return (
+      <Island
+        className="compact-shape-actions mobile-shape-actions"
+        style={{
+          flexDirection: "row",
+          boxShadow: "none",
+          padding: 0,
+          zIndex: 2,
+          backgroundColor: "transparent",
+          height: WIDTH * 1.35,
+          marginBottom: 4,
+          alignItems: "center",
+          gap: GAP,
+          pointerEvents: "none",
+        }}
+        ref={mobileActionsRef}
+      >
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "row",
+            gap: GAP,
+            flex: 1,
+          }}
+        >
+          <div className="compact-action-item">
+            {renderAction("changeOpacity")}
+          </div>
+          <CombinedExtraActions
+            appState={appState}
+            renderAction={renderAction}
+            targetElements={targetElements}
+            setAppState={setAppState}
+            container={container}
+            app={app}
+            showDuplicate={!showDuplicateOutside}
+            showDelete={!showDeleteOutside}
+            canvasMdOnly
+          />
+        </div>
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "row",
+            gap: GAP,
+          }}
+        >
+          <div className="compact-action-item">{renderAction("undo")}</div>
+          <div className="compact-action-item">{renderAction("redo")}</div>
+          {showDuplicateOutside && (
+            <div className="compact-action-item">
+              {renderAction("duplicateSelection")}
+            </div>
+          )}
+          {showDeleteOutside && (
+            <div className="compact-action-item">
+              {renderAction("deleteSelectedElements")}
+            </div>
+          )}
+        </div>
+      </Island>
+    );
+  }
 
   return (
     <Island
@@ -1054,7 +1202,12 @@ export const ShapesSwitcher = ({
   app: AppClassProperties;
   UIOptions: AppProps["UIOptions"];
 }) => {
+  const { container } = useExcalidrawContainer();
+  const { renderToolbarAddon, renderBeforeExtraTools } = useAppProps();
   const [isExtraToolsMenuOpen, setIsExtraToolsMenuOpen] = useState(false);
+  const extraToolsCloseTimerRef = useRef<
+    ReturnType<typeof setTimeout> | undefined
+  >(undefined);
   const stylesPanelMode = useStylesPanelMode();
   const isFullStylesPanel = stylesPanelMode === "full";
   const isCompactStylesPanel = stylesPanelMode === "compact";
@@ -1087,6 +1240,50 @@ export const ShapesSwitcher = ({
     app,
     UIOptions,
   );
+
+  useEffect(
+    () => () => {
+      if (extraToolsCloseTimerRef.current) {
+        clearTimeout(extraToolsCloseTimerRef.current);
+      }
+    },
+    [],
+  );
+
+  const keepExtraToolsOpen = useCallback(() => {
+    if (extraToolsCloseTimerRef.current) {
+      clearTimeout(extraToolsCloseTimerRef.current);
+      extraToolsCloseTimerRef.current = undefined;
+    }
+    setAppState({ openMenu: null, openPopup: null });
+    setIsExtraToolsMenuOpen(true);
+  }, [setAppState]);
+
+  const scheduleExtraToolsClose = useCallback(() => {
+    if (extraToolsCloseTimerRef.current) {
+      clearTimeout(extraToolsCloseTimerRef.current);
+    }
+    extraToolsCloseTimerRef.current = setTimeout(() => {
+      setIsExtraToolsMenuOpen(false);
+      extraToolsCloseTimerRef.current = undefined;
+    }, 120);
+  }, []);
+
+  const extraToolsHoverZoneProps = {
+    onPointerEnter: () => {
+      dismissInstantTooltip();
+      keepExtraToolsOpen();
+    },
+    onPointerLeave: scheduleExtraToolsClose,
+  };
+
+  const closeExtraToolsMenu = useCallback(() => {
+    if (extraToolsCloseTimerRef.current) {
+      clearTimeout(extraToolsCloseTimerRef.current);
+      extraToolsCloseTimerRef.current = undefined;
+    }
+    setIsExtraToolsMenuOpen(false);
+  }, []);
 
   return (
     <>
@@ -1122,13 +1319,10 @@ export const ShapesSwitcher = ({
           }
 
           const label = t(`toolBar.${value}`);
-          const letter =
-            key && capitalizeString(typeof key === "string" ? key : key[0]);
-          const shortcut = letter
-            ? `${letter} ${t("helpDialog.or")} ${numericKey}`
-            : `${numericKey}`;
+          const { shortcut, keybindingLabel: shortcutKeybindingLabel } =
+            getToolbarShortcutParts({ key, numericKey });
           const keybindingLabel =
-            value === "hand" ? undefined : numericKey || letter;
+            value === "hand" ? undefined : shortcutKeybindingLabel;
 
           // when in compact styles panel mode (tablet)
           // use a ToolPopover for selection/lasso toggle as well
@@ -1195,25 +1389,22 @@ export const ShapesSwitcher = ({
                 if (app.state.activeTool.type !== value) {
                   trackEvent("toolbar", value, "ui");
                 }
-                if (value === "image") {
-                  app.setActiveTool({
-                    type: value,
-                  });
-                } else {
-                  app.setActiveTool({ type: value });
-                }
+                app.setActiveTool({ type: value });
               }}
             />
           );
         },
       )}
+      {renderToolbarAddon?.()}
       <ToolButton
         className="Shape"
         type="radio"
         icon={frameToolIcon}
         checked={frameToolSelected}
         name="editor-current-shape"
-        title={`${capitalizeString(t("toolBar.frame"))} — ${KEYS.F.toLocaleUpperCase()}`}
+        title={`${capitalizeString(
+          t("toolBar.frame"),
+        )} — ${KEYS.F.toLocaleUpperCase()}`}
         keyBindingLabel={KEYS.F.toLocaleUpperCase()}
         aria-label={capitalizeString(t("toolBar.frame"))}
         aria-keyshortcuts={KEYS.F.toLocaleUpperCase()}
@@ -1226,84 +1417,138 @@ export const ShapesSwitcher = ({
         }}
       />
       <div className="App-toolbar__divider" />
+      {renderBeforeExtraTools?.()}
 
-      <DropdownMenu open={isExtraToolsMenuOpen}>
-        <DropdownMenu.Trigger
-          className={clsx("App-toolbar__extra-tools-trigger", {
-            "App-toolbar__extra-tools-trigger--selected":
-              embeddableToolSelected ||
-              lassoToolSelected ||
-              // in collab we're already highlighting the laser button
-              // outside toolbar, so let's not highlight extra-tools button
-              // on top of it
-              (laserToolSelected && !app.props.isCollaborating),
-          })}
-          onToggle={() => {
-            setIsExtraToolsMenuOpen(!isExtraToolsMenuOpen);
-            setAppState({ openMenu: null, openPopup: null });
-          }}
-          title={t("toolBar.extraTools")}
-        >
-          {embeddableToolSelected
-            ? EmbedIcon
-            : laserToolSelected && !app.props.isCollaborating
-            ? laserPointerToolIcon
-            : lassoToolSelected
-            ? LassoIcon
-            : extraToolsIcon}
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content
-          onClickOutside={() => setIsExtraToolsMenuOpen(false)}
-          onSelect={() => setIsExtraToolsMenuOpen(false)}
-          className="App-toolbar__extra-tools-dropdown"
-        >
-          <DropdownMenu.Item
-            onSelect={() => app.setActiveTool({ type: "embeddable" })}
-            icon={EmbedIcon}
-            data-testid="toolbar-embeddable"
-            selected={embeddableToolSelected}
+      <HoverCard.Root
+        open={isExtraToolsMenuOpen}
+        openDelay={0}
+        closeDelay={0}
+      >
+        <HoverCard.Trigger asChild>
+          <button
+            type="button"
+            className={clsx(
+              "dropdown-menu-button App-toolbar__extra-tools-trigger zen-mode-transition",
+              {
+                "App-toolbar__extra-tools-trigger--selected":
+                  embeddableToolSelected ||
+                  lassoToolSelected ||
+                  // in collab we're already highlighting the laser button
+                  // outside toolbar, so let's not highlight extra-tools button
+                  // on top of it
+                  (laserToolSelected && !app.props.isCollaborating),
+              },
+            )}
+            aria-label={t("toolBar.extraTools")}
+            data-testid="dropdown-menu-button"
+            {...extraToolsHoverZoneProps}
           >
-            {t("toolBar.embeddable")}
-          </DropdownMenu.Item>
-          <DropdownMenu.Item
-            onSelect={() => app.setActiveTool({ type: "laser" })}
-            icon={laserPointerToolIcon}
-            data-testid="toolbar-laser"
-            selected={laserToolSelected}
-            shortcut={KEYS.K.toLocaleUpperCase()}
+            {embeddableToolSelected
+              ? EmbedIcon
+              : laserToolSelected && !app.props.isCollaborating
+              ? laserPointerToolIcon
+              : lassoToolSelected
+              ? LassoIcon
+              : extraToolsIcon}
+          </button>
+        </HoverCard.Trigger>
+        <HoverCard.Portal container={container ?? undefined}>
+          <HoverCard.Content
+            className="dropdown-menu App-toolbar__extra-tools-dropdown"
+            side="bottom"
+            align="end"
+            sideOffset={8}
+            collisionPadding={8}
+            collisionBoundary={container ?? undefined}
+            {...extraToolsHoverZoneProps}
           >
-            {t("toolBar.laser")}
-          </DropdownMenu.Item>
-          {isFullStylesPanel && (
-            <DropdownMenu.Item
-              onSelect={() => app.setActiveTool({ type: "lasso" })}
-              icon={LassoIcon}
-              data-testid="toolbar-lasso"
-              selected={lassoToolSelected}
-            >
-              {t("toolBar.lasso")}
-            </DropdownMenu.Item>
-          )}
-          <DropdownMenu.Item
-            onSelect={() => app.setOpenDialog({ name: "ttd", tab: "mermaid" })}
-            icon={mermaidLogoIcon}
-            data-testid="toolbar-embeddable"
-          >
-            {t("toolBar.mermaidToExcalidraw")}
-          </DropdownMenu.Item>
-          {/* 暂时隐藏「线框图至代码」入口 */}
-          {/* {app.props.aiEnabled !== false && app.plugins.diagramToCode && (
-            <DropdownMenu.Item
-              onSelect={() => app.onMagicframeToolSelect()}
-              icon={MagicIcon}
-              data-testid="toolbar-magicframe"
-              badge={<DropdownMenu.Item.Badge>AI</DropdownMenu.Item.Badge>}
-            >
-              {t("toolBar.magicframe")}
-            </DropdownMenu.Item>
-          )} */}
-        </DropdownMenu.Content>
-      </DropdownMenu>
+            <Island className="dropdown-menu-container" padding={2}>
+              <button
+                type="button"
+                className={getDropdownMenuItemClassName(
+                  "",
+                  embeddableToolSelected,
+                )}
+                data-testid="toolbar-embeddable"
+                onClick={() => {
+                  app.setActiveTool({ type: "embeddable" });
+                  closeExtraToolsMenu();
+                }}
+              >
+                <MenuItemContent icon={EmbedIcon}>
+                  {t("toolBar.embeddable")}
+                </MenuItemContent>
+              </button>
+              <button
+                type="button"
+                className={getDropdownMenuItemClassName("", laserToolSelected)}
+                data-testid="toolbar-laser"
+                onClick={() => {
+                  app.setActiveTool({ type: "laser" });
+                  closeExtraToolsMenu();
+                }}
+              >
+                <MenuItemContent
+                  icon={laserPointerToolIcon}
+                  shortcut={KEYS.K.toLocaleUpperCase()}
+                >
+                  {t("toolBar.laser")}
+                </MenuItemContent>
+              </button>
+              {isFullStylesPanel && (
+                <button
+                  type="button"
+                  className={getDropdownMenuItemClassName(
+                    "",
+                    lassoToolSelected,
+                  )}
+                  data-testid="toolbar-lasso"
+                  onClick={() => {
+                    app.setActiveTool({ type: "lasso" });
+                    closeExtraToolsMenu();
+                  }}
+                >
+                  <MenuItemContent icon={LassoIcon}>
+                    {t("toolBar.lasso")}
+                  </MenuItemContent>
+                </button>
+              )}
+              <button
+                type="button"
+                className={getDropdownMenuItemClassName()}
+                data-testid="toolbar-embeddable"
+                onClick={() => {
+                  app.setOpenDialog({ name: "ttd", tab: "mermaid" });
+                  closeExtraToolsMenu();
+                }}
+              >
+                <MenuItemContent icon={mermaidLogoIcon}>
+                  {t("toolBar.mermaidToExcalidraw")}
+                </MenuItemContent>
+              </button>
+              {/* 暂时隐藏「线框图至代码」入口 */}
+              {/* {app.props.aiEnabled !== false && app.plugins.diagramToCode && (
+                <button
+                  type="button"
+                  className={getDropdownMenuItemClassName()}
+                  data-testid="toolbar-magicframe"
+                  onClick={() => {
+                    app.onMagicframeToolSelect();
+                    closeExtraToolsMenu();
+                  }}
+                >
+                  <MenuItemContent
+                    icon={MagicIcon}
+                    badge={<DropDownMenuItemBadge>AI</DropDownMenuItemBadge>}
+                  >
+                    {t("toolBar.magicframe")}
+                  </MenuItemContent>
+                </button>
+              )} */}
+            </Island>
+          </HoverCard.Content>
+        </HoverCard.Portal>
+      </HoverCard.Root>
     </>
   );
 };

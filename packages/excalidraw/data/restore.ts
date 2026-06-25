@@ -324,6 +324,16 @@ const repairBinding = <T extends ExcalidrawArrowElement>(
   return null;
 };
 
+const restoreImageScale = (scale: unknown): [number, number] => {
+  if (Array.isArray(scale) && scale.length >= 2) {
+    return [
+      typeof scale[0] === "number" && Number.isFinite(scale[0]) ? scale[0] : 1,
+      typeof scale[1] === "number" && Number.isFinite(scale[1]) ? scale[1] : 1,
+    ];
+  }
+  return [1, 1];
+};
+
 const restoreElementWithProperties = <
   T extends Required<Omit<ExcalidrawElement, "customData">> & {
     customData?: ExcalidrawElement["customData"];
@@ -406,6 +416,10 @@ const restoreElementWithProperties = <
   // strip legacy props (migrated in previous steps)
   delete ret.strokeSharpness;
   delete ret.boundElementIds;
+
+  if (ret.type !== "image" && "scale" in ret) {
+    delete (ret as { scale?: unknown }).scale;
+  }
 
   return ret;
 };
@@ -490,7 +504,7 @@ export const restoreElement = (
       return restoreElementWithProperties(element, {
         status: element.status || "pending",
         fileId: element.fileId,
-        scale: element.scale || [1, 1],
+        scale: restoreImageScale(element.scale),
         crop: element.crop ?? null,
       });
     case "line":
@@ -805,7 +819,8 @@ export const restoreElements = <T extends ExcalidrawElement>(
         const localElement = existingElementsMap?.get(element.id);
 
         const shouldMarkAsDeleted =
-          opts?.deleteInvisibleElements && isInvisiblySmallElement(element);
+          opts?.deleteInvisibleElements &&
+          isInvisiblySmallElement(migratedElement);
 
         if (shouldMarkAsDeleted) {
           migratedElement = bumpVersion(migratedElement, localElement?.version);

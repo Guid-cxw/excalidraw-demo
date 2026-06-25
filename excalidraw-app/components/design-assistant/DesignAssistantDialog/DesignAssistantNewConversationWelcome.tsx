@@ -3,7 +3,7 @@ import React, { useCallback } from "react";
 import {
   NEW_CONVERSATION_WELCOME_CARDS,
   type NewConversationWelcomeCard,
-} from "../lib/newConversationStylePresets";
+} from "../../../lib";
 
 import "./DesignAssistantNewConversationWelcome.scss";
 

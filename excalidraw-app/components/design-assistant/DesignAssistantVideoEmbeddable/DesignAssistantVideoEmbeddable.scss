@@ -6,9 +6,11 @@
   height: 100%;
   overflow: hidden;
   border-radius: inherit;
-  /* 父级 embeddable 常为 pointer-events: none，子层需开启才能收到 hover */
-  pointer-events: auto;
-  cursor: move;
+  /*
+   * 穿透 pointer 到 interactive canvas：未选中/选中均与图片一样走原生选中+拖拽。
+   * 悬停播放、按下有声由 window 级坐标命中判断（见 TS）。
+   */
+  pointer-events: none;
   touch-action: none;
   user-select: none;
 }
@@ -21,8 +23,7 @@
   background: transparent;
   border: 0;
   border-radius: inherit;
-  pointer-events: auto;
-  cursor: inherit;
+  pointer-events: none;
 
   /* 兜底：部分环境仍可能露出原生控件条 */
   &::-webkit-media-controls {

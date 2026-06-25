@@ -12,6 +12,10 @@ import {
   restoreElements,
 } from "@excalidraw/excalidraw/data/restore";
 import {
+  prepareFilesWithImageCanvasFiltersForExport,
+  type PrepareBinaryFilesForExportResult,
+} from "@excalidraw/excalidraw/data/imageCanvasFilters";
+import {
   exportToCanvas as _exportToCanvas,
   exportToSvg as _exportToSvg,
 } from "@excalidraw/excalidraw/scene/export";
@@ -19,6 +23,7 @@ import {
 import type {
   ExcalidrawElement,
   ExcalidrawFrameLikeElement,
+  ExcalidrawImageElement,
   NonDeleted,
 } from "@excalidraw/element/types";
 import type { AppState, BinaryFiles } from "@excalidraw/excalidraw/types";
@@ -35,9 +40,16 @@ type ExportOpts = {
     width: number,
     height: number,
   ) => { width: number; height: number; scale?: number };
+  getImageElementCanvasFilter?: (
+    element: ExcalidrawImageElement,
+  ) => string | null;
+  prepareBinaryFilesForExport?: (
+    elements: readonly ExcalidrawElement[],
+    files: BinaryFiles,
+  ) => Promise<PrepareBinaryFilesForExportResult>;
 };
 
-export const exportToCanvas = ({
+export const exportToCanvas = async ({
   elements,
   appState,
   files,
@@ -45,6 +57,8 @@ export const exportToCanvas = ({
   getDimensions,
   exportPadding,
   exportingFrame,
+  getImageElementCanvasFilter,
+  prepareBinaryFilesForExport,
 }: ExportOpts & {
   exportPadding?: number;
 }) => {
@@ -54,11 +68,36 @@ export const exportToCanvas = ({
   const restoredAppState = restoreAppState(appState, null);
 
   const { exportBackground, viewBackgroundColor } = restoredAppState;
+
+  let filesForExport = files || {};
+  let elementsForExport = restoredElements;
+  if (prepareBinaryFilesForExport && files) {
+    const bakeResult = await prepareBinaryFilesForExport(
+      restoredElements,
+      files,
+    );
+    filesForExport = bakeResult.files;
+    elementsForExport = bakeResult.elements as typeof restoredElements;
+  } else if (getImageElementCanvasFilter && files) {
+    const bakeResult = await prepareFilesWithImageCanvasFiltersForExport(
+      restoredElements,
+      files,
+      getImageElementCanvasFilter,
+    );
+    filesForExport = bakeResult.files;
+    elementsForExport = bakeResult.elements as typeof restoredElements;
+  }
+
   return _exportToCanvas(
-    restoredElements,
+    elementsForExport,
     { ...restoredAppState, offsetTop: 0, offsetLeft: 0, width: 0, height: 0 },
-    files || {},
-    { exportBackground, exportPadding, viewBackgroundColor, exportingFrame },
+    filesForExport,
+    {
+      exportBackground,
+      exportPadding,
+      viewBackgroundColor,
+      exportingFrame,
+    },
     (width: number, height: number) => {
       const canvas = document.createElement("canvas");
 
@@ -172,6 +211,8 @@ export const exportToSvg = async ({
   exportingFrame,
   skipInliningFonts,
   reuseImages,
+  getImageElementCanvasFilter,
+  prepareBinaryFilesForExport,
 }: Omit<ExportOpts, "getDimensions"> & {
   exportPadding?: number;
   renderEmbeddables?: boolean;
@@ -188,11 +229,37 @@ export const exportToSvg = async ({
     exportPadding,
   };
 
-  return _exportToSvg(restoredElements, exportAppState, files, {
+  const resolvedFiles = files ?? {};
+  let filesForExport = resolvedFiles;
+  let elementsForExport = restoredElements;
+  let svgReuseImages = reuseImages ?? true;
+
+  let bakeResult: PrepareBinaryFilesForExportResult | null = null;
+  if (prepareBinaryFilesForExport) {
+    bakeResult = await prepareBinaryFilesForExport(
+      restoredElements,
+      resolvedFiles,
+    );
+  } else if (getImageElementCanvasFilter) {
+    bakeResult = await prepareFilesWithImageCanvasFiltersForExport(
+      restoredElements,
+      resolvedFiles,
+      getImageElementCanvasFilter,
+    );
+  }
+  if (bakeResult) {
+    filesForExport = bakeResult.files;
+    elementsForExport = bakeResult.elements as typeof restoredElements;
+    if (bakeResult.remappedImageFileIds) {
+      svgReuseImages = false;
+    }
+  }
+
+  return _exportToSvg(elementsForExport, exportAppState, filesForExport, {
     exportingFrame,
     renderEmbeddables,
     skipInliningFonts,
-    reuseImages,
+    reuseImages: svgReuseImages,
   });
 };
 

@@ -18,6 +18,7 @@ import { getElementsOverlappingFrame } from "@excalidraw/element";
 import type {
   ExcalidrawElement,
   ExcalidrawFrameLikeElement,
+  ExcalidrawImageElement,
   NonDeletedExcalidrawElement,
 } from "@excalidraw/element/types";
 
@@ -30,6 +31,10 @@ import { t } from "../i18n";
 import { getSelectedElements, isSomeElementSelected } from "../scene";
 import { exportToCanvas, exportToSvg } from "../scene/export";
 
+import {
+  prepareFilesWithImageCanvasFiltersForExport,
+  type PrepareBinaryFilesForExportResult,
+} from "./imageCanvasFilters";
 import { canvasToBlob } from "./blob";
 import { fileSave } from "./filesystem";
 import { serializeAsJSON } from "./json";
@@ -108,6 +113,8 @@ export const exportCanvas = async (
     name = appState.name || DEFAULT_FILENAME,
     fileHandle = null,
     exportingFrame = null,
+    getImageElementCanvasFilter,
+    prepareBinaryFilesForExport,
   }: {
     exportBackground: boolean;
     exportPadding?: number;
@@ -116,14 +123,44 @@ export const exportCanvas = async (
     name?: string;
     fileHandle?: FileSystemFileHandle | null;
     exportingFrame: ExcalidrawFrameLikeElement | null;
+    getImageElementCanvasFilter?: (
+      element: ExcalidrawImageElement,
+    ) => string | null;
+    prepareBinaryFilesForExport?: (
+      elements: readonly ExcalidrawElement[],
+      files: BinaryFiles,
+    ) => Promise<PrepareBinaryFilesForExportResult>;
   },
 ) => {
   if (elements.length === 0) {
     throw new Error(t("alerts.cannotExportEmptyCanvas"));
   }
+
+  let filesForExport = files;
+  let elementsForExport: readonly ExcalidrawElement[] = elements;
+  let svgReuseImages = true;
+
+  let bakeResult: PrepareBinaryFilesForExportResult | null = null;
+  if (prepareBinaryFilesForExport) {
+    bakeResult = await prepareBinaryFilesForExport(elements, files);
+  } else if (getImageElementCanvasFilter) {
+    bakeResult = await prepareFilesWithImageCanvasFiltersForExport(
+      elements,
+      files,
+      getImageElementCanvasFilter,
+    );
+  }
+  if (bakeResult) {
+    filesForExport = bakeResult.files;
+    elementsForExport = bakeResult.elements;
+    if (bakeResult.remappedImageFileIds) {
+      svgReuseImages = false;
+    }
+  }
+
   if (type === "svg" || type === "clipboard-svg") {
     const svgPromise = exportToSvg(
-      elements,
+      elementsForExport as ExportedElements,
       {
         exportBackground,
         exportWithDarkMode: appState.exportWithDarkMode,
@@ -132,8 +169,8 @@ export const exportCanvas = async (
         exportScale: appState.exportScale,
         exportEmbedScene: appState.exportEmbedScene && type === "svg",
       },
-      files,
-      { exportingFrame },
+      filesForExport,
+      { exportingFrame, reuseImages: svgReuseImages },
     );
 
     if (type === "svg") {
@@ -164,12 +201,17 @@ export const exportCanvas = async (
     }
   }
 
-  const tempCanvas = exportToCanvas(elements, appState, files, {
-    exportBackground,
-    viewBackgroundColor,
-    exportPadding,
-    exportingFrame,
-  });
+  const tempCanvas = await exportToCanvas(
+    elementsForExport as ExportedElements,
+    appState,
+    filesForExport,
+    {
+      exportBackground,
+      viewBackgroundColor,
+      exportPadding,
+      exportingFrame,
+    },
+  );
 
   if (type === "png") {
     let blob = canvasToBlob(tempCanvas);
@@ -179,7 +221,12 @@ export const exportCanvas = async (
         import("./image").then(({ encodePngMetadata }) =>
           encodePngMetadata({
             blob,
-            metadata: serializeAsJSON(elements, appState, files, "local"),
+            metadata: serializeAsJSON(
+              elementsForExport,
+              appState,
+              filesForExport,
+              "local",
+            ),
           }),
         ),
       );

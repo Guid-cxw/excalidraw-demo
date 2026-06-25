@@ -7,6 +7,7 @@ import React, {
 } from "react";
 
 import {
+  applyDarkModeFilter,
   DEFAULT_IMAGE_OPTIONS,
   DEFAULT_UI_OPTIONS,
   isShallowEqual,
@@ -66,6 +67,7 @@ const ExcalidrawBase = (props: ExcalidrawProps) => {
   const {
     onExport,
     onChange,
+    onThemeChange,
     onIncrement,
     initialData,
     onExcalidrawAPI,
@@ -100,6 +102,13 @@ const ExcalidrawBase = (props: ExcalidrawProps) => {
     children,
     validateEmbeddable,
     renderEmbeddable,
+    renderToolbarAddon,
+    renderBeforeExtraTools,
+    getToolbarHint,
+    onElementDoubleClick,
+    getImageElementCanvasFilter,
+    isImageCropDisabled,
+    prepareBinaryFilesForExport,
     aiEnabled,
     showDeprecatedFonts,
     renderScrollbars,
@@ -129,7 +138,7 @@ const ExcalidrawBase = (props: ExcalidrawProps) => {
 
   if (
     UIOptions.canvasActions.toggleTheme === null &&
-    typeof theme === "undefined"
+    (theme == null || onThemeChange)
   ) {
     UIOptions.canvasActions.toggleTheme = true;
   }
@@ -185,6 +194,7 @@ const ExcalidrawBase = (props: ExcalidrawProps) => {
         <App
           onExport={onExport}
           onChange={onChange}
+          onThemeChange={onThemeChange}
           onIncrement={onIncrement}
           initialData={initialData}
           onExcalidrawAPI={handleExcalidrawAPI}
@@ -219,6 +229,13 @@ const ExcalidrawBase = (props: ExcalidrawProps) => {
           onDuplicate={onDuplicate}
           validateEmbeddable={validateEmbeddable}
           renderEmbeddable={renderEmbeddable}
+          renderToolbarAddon={renderToolbarAddon}
+          renderBeforeExtraTools={renderBeforeExtraTools}
+          getToolbarHint={getToolbarHint}
+          onElementDoubleClick={onElementDoubleClick}
+          getImageElementCanvasFilter={getImageElementCanvasFilter}
+          isImageCropDisabled={isImageCropDisabled}
+          prepareBinaryFilesForExport={prepareBinaryFilesForExport}
           aiEnabled={aiEnabled !== false}
           showDeprecatedFonts={showDeprecatedFonts}
           renderScrollbars={renderScrollbars}
@@ -300,7 +317,16 @@ const areEqual = (prevProps: ExcalidrawProps, nextProps: ExcalidrawProps) => {
       (nextImageOptions?.maxFileSizeBytes ??
         DEFAULT_IMAGE_OPTIONS.maxFileSizeBytes);
 
-  return isUIOptionsSame && isImageOptionsSame && isShallowEqual(prev, next);
+  return (
+    isUIOptionsSame &&
+    isImageOptionsSame &&
+    prevProps.getImageElementCanvasFilter ===
+      nextProps.getImageElementCanvasFilter &&
+    prevProps.isImageCropDisabled === nextProps.isImageCropDisabled &&
+    prevProps.prepareBinaryFilesForExport ===
+      nextProps.prepareBinaryFilesForExport &&
+    isShallowEqual(prev, next)
+  );
 };
 
 export const Excalidraw = React.memo(ExcalidrawBase, areEqual);
@@ -399,11 +425,7 @@ export {
   convertToExcalidrawElements,
 } from "@excalidraw/element";
 
-export {
-  elementsOverlappingBBox,
-  isElementInsideBBox,
-  elementPartiallyOverlapsWithOrContainsBBox,
-} from "@excalidraw/utils/withinBounds";
+export { elementsOverlappingBBox } from "@excalidraw/element";
 
 export { DiagramToCodePlugin } from "./components/DiagramToCodePlugin/DiagramToCodePlugin";
 export { getDataURL } from "./data/blob";
@@ -452,3 +474,5 @@ export function useExcalidrawStateValue(
 // -----------------------------------------------------------------------------
 
 export { _useOnAppStateChange as useOnExcalidrawStateChange };
+
+export { applyDarkModeFilter };

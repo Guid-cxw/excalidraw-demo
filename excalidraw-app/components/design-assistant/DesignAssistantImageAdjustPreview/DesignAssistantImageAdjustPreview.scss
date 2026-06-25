@@ -1,0 +1,27 @@
+/* 挂在 `.excalidraw.excalidraw-container` 内、interactive 画布之前 */
+.design-assistant-image-adjust-overlays-host {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: var(--zIndex-canvas);
+  overflow: visible;
+}
+
+.design-assistant-image-adjust-preview {
+  position: fixed;
+  z-index: var(--zIndex-design-assistant-canvas-image-adjust-preview);
+  pointer-events: none;
+  overflow: hidden;
+  box-sizing: border-box;
+}
+
+.design-assistant-image-adjust-preview__img {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: block;
+  object-fit: fill;
+  max-width: none;
+  max-height: none;
+  user-select: none;
+}

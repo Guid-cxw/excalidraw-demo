@@ -18,7 +18,8 @@ import { getShortcutKey } from "../../shortcut";
 import {
   actionClearCanvas,
   actionLink,
-  // actionToggleSearchMenu,
+  actionToggleSearchMenu,
+  actionToggleTheme,
 } from "../../actions";
 import {
   actionCopyElementLink,
@@ -152,37 +153,38 @@ type CommandPaletteProps = {
 export const CommandPalette = Object.assign(
   (props: CommandPaletteProps) => {
     const uiAppState = useUIAppState();
-    const setAppState = useExcalidrawSetAppState();
+    // const setAppState = useExcalidrawSetAppState();
 
-    useEffect(() => {
-      const commandPaletteShortcut = (event: KeyboardEvent) => {
-        if (isCommandPaletteToggleShortcut(event)) {
-          event.preventDefault();
-          event.stopPropagation();
-          setAppState((appState) => {
-            const nextState =
-              appState.openDialog?.name === "commandPalette"
-                ? null
-                : ({ name: "commandPalette" } as const);
-
-            if (nextState) {
-              trackEvent("command_palette", "open", "shortcut");
-            }
-
-            return {
-              openDialog: nextState,
-            };
-          });
-        }
-      };
-      window.addEventListener(EVENT.KEYDOWN, commandPaletteShortcut, {
-        capture: true,
-      });
-      return () =>
-        window.removeEventListener(EVENT.KEYDOWN, commandPaletteShortcut, {
-          capture: true,
-        });
-    }, [setAppState]);
+    // 隐藏命令面板快捷键（Cmd+/、Cmd+Shift+P）；取消注释即可恢复
+    // useEffect(() => {
+    //   const commandPaletteShortcut = (event: KeyboardEvent) => {
+    //     if (isCommandPaletteToggleShortcut(event)) {
+    //       event.preventDefault();
+    //       event.stopPropagation();
+    //       setAppState((appState) => {
+    //         const nextState =
+    //           appState.openDialog?.name === "commandPalette"
+    //             ? null
+    //             : ({ name: "commandPalette" } as const);
+    //
+    //         if (nextState) {
+    //           trackEvent("command_palette", "open", "shortcut");
+    //         }
+    //
+    //         return {
+    //           openDialog: nextState,
+    //         };
+    //       });
+    //     }
+    //   };
+    //   window.addEventListener(EVENT.KEYDOWN, commandPaletteShortcut, {
+    //     capture: true,
+    //   });
+    //   return () =>
+    //     window.removeEventListener(EVENT.KEYDOWN, commandPaletteShortcut, {
+    //       capture: true,
+    //     });
+    // }, [setAppState]);
 
     if (uiAppState.openDialog?.name !== "commandPalette") {
       return null;
@@ -424,6 +426,7 @@ function CommandPaletteInner({
       ];
 
       const additionalCommands: CommandPaletteItem[] = [
+        actionToCommand(actionToggleTheme, DEFAULT_CATEGORIES.app),
         /* 隐藏命令面板「App」分组内建项：取消注释即可恢复
         {
           label: t("toolBar.library"),

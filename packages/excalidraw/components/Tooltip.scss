@@ -8,18 +8,18 @@
   position: fixed;
   z-index: var(--zIndex-popup);
 
-  padding: 8px;
-  border-radius: 6px;
+  padding: 5px 8px;
+  border-radius: 5px;
   box-sizing: border-box;
   pointer-events: none;
   word-wrap: break-word;
 
   background: #000;
 
-  line-height: 1.5;
+  line-height: 1.25;
   text-align: center;
-  font-size: 13px;
-  font-weight: 400;
+  font-size: 12px;
+  font-weight: 500;
   color: #fff;
 
   display: none;

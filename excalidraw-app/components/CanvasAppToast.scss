@@ -1,0 +1,20 @@
+.canvas-app-toast-host.app-toast-host.excalidraw {
+  position: static;
+  pointer-events: none;
+
+  .toast-viewport {
+    position: fixed;
+    top: calc(
+      var(--editor-container-padding, 0.75rem) + var(--lg-button-size, 2.25rem) +
+        calc(2 * var(--space-factor, 4px)) + 0.75rem
+    );
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 999999;
+    display: flex;
+    justify-content: center;
+    width: max-content;
+    max-width: calc(100vw - 32px);
+    pointer-events: none;
+  }
+}

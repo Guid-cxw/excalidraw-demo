@@ -88,7 +88,7 @@
     "language": "语言",
     "liveCollaboration": "实时协作...",
     "duplicateSelection": "复制",
-    "untitled": "无标题",
+    "untitled": "未命名",
     "name": "名字",
     "yourName": "您的姓名",
     "madeWithExcalidraw": "使用 Excalidraw 创建",
@@ -194,8 +194,10 @@
     "noMatch": "无匹配项…",
     "singleResult": "结果",
     "multipleResults": "结果",
-    "placeholder": "在画布上查找文本…",
+    "placeholder": "在画布上查找文本、图片或视频…",
     "frames": "画框",
+    "images": "图片",
+    "videos": "视频",
     "texts": "文本"
   },
   "buttons": {

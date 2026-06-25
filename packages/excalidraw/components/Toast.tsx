@@ -9,8 +9,6 @@ import type { ToastVariant } from "./toastUtils";
 
 export type { ToastVariant } from "./toastUtils";
 
-const DEFAULT_TOAST_TIMEOUT = 5000;
-
 const ToastSuccessIcon = () => (
   <svg
     className="Toast__icon-svg"
@@ -101,7 +99,7 @@ const ToastComponent = ({
   closable = false,
   variant,
   // To prevent autoclose, pass duration as Infinity
-  duration = DEFAULT_TOAST_TIMEOUT,
+  duration = 3000,
   style,
 }: {
   message: ReactNode;

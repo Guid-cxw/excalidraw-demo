@@ -1,6 +1,6 @@
 {
   "private": true,
-  "name": "excalidraw-monorepo",
+  "name": "qinghui-monorepo",
   "packageManager": "yarn@1.22.22",
   "workspaces": [
     "excalidraw-app",

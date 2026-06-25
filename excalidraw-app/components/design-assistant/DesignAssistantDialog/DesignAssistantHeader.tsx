@@ -9,14 +9,14 @@ import React, {
   useState,
 } from "react";
 
-import { useCloseOnPointerDownOutside } from "../hooks/useCloseOnPointerDownOutside";
-import { formatDesignAssistantHistoryQuestionLabel } from "../lib/generationOptions";
+import { useCloseOnPointerDownOutside } from "../../composer";
 import {
   CloseXIcon,
   HistoryDeleteIcon,
   HistoryIcon,
+  HistorySearchIcon,
   PlusIcon,
-} from "../shared/DesignAssistantIcons";
+} from "../../icons";
 
 import type { ChatMouseLogHistoryItem } from "../../../api/v1";
 
@@ -29,15 +29,6 @@ type HistoryListEntry = {
   label: string;
   isActive: boolean;
 };
-
-const HistorySearchIcon = () => (
-  <svg width={16} height={16} viewBox="0 0 16 16" fill="none" aria-hidden>
-    <path
-      fill="currentColor"
-      d="M7.333 1.333a6 6 0 1 1 0 12 6 6 0 0 1 0-12m0 1.2a4.8 4.8 0 1 0 0 9.6 4.8 4.8 0 0 0 0-9.6m7.94 9.26a.6.6 0 0 1 .848.848l-1.414 1.415a.6.6 0 0 1-.848-.849z"
-    />
-  </svg>
-);
 
 type HistoryDeleteConfirmTarget = {
   conversationId: string;
@@ -133,7 +124,7 @@ const DesignAssistantHeaderComponent = ({
     const item = historyItems.find(
       (historyItem) => historyItem.conversation_id === activeConversationId,
     );
-    return formatDesignAssistantHistoryQuestionLabel(item?.question, "新对话");
+    return item?.question?.trim() || "新对话";
   }, [activeConversationId, historyItems]);
 
   const historyListEntries = useMemo((): HistoryListEntry[] => {
@@ -141,10 +132,7 @@ const DesignAssistantHeaderComponent = ({
     const entries: HistoryListEntry[] = [];
     for (const item of historyItems) {
       const conversationId = item.conversation_id;
-      const label = formatDesignAssistantHistoryQuestionLabel(
-        item.question,
-        "未命名对话",
-      );
+      const label = item.question?.trim() || "未命名对话";
       if (q && !label.toLowerCase().includes(q)) {
         continue;
       }

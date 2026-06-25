@@ -41,6 +41,14 @@ import type { MaybePromise } from "@excalidraw/common/utility-types";
 import { appJotaiStore, atom } from "../app-jotai";
 import { SAVE_TO_LOCAL_STORAGE_TIMEOUT, STORAGE_KEYS } from "../app_constants";
 
+import {
+  resolveHbProjectIdForApi,
+  saveProjectScene,
+  scheduleHbProjectSceneSync,
+  scheduleProjectThumbnailUpdate,
+  touchProjectMeta,
+} from "../lib";
+
 import { FileManager } from "./FileManager";
 import { FileStatusStore } from "./fileStatusStore";
 import { Locker } from "./Locker";
@@ -112,7 +120,7 @@ const isQuotaExceededError = (error: any) => {
   return error instanceof DOMException && error.name === "QuotaExceededError";
 };
 
-type SavingLockTypes = "collaboration";
+type SavingLockTypes = "collaboration" | "initialLoad";
 
 export class LocalData {
   private static _save = debounce(
@@ -122,7 +130,23 @@ export class LocalData {
       files: BinaryFiles,
       onFilesSaved: () => void,
     ) => {
-      saveDataStateToLocalStorage(elements, appState);
+      const projectId = resolveHbProjectIdForApi();
+      if (projectId) {
+        await saveProjectScene(projectId, elements, appState, files);
+        scheduleHbProjectSceneSync(projectId, elements, appState, files);
+        const visibleElements = getNonDeletedElements(elements);
+        // 项目标题仅由顶栏重命名 / 接口 hydrate 维护，勿用防抖 save 里的旧 appState.name 覆盖 meta
+        if (!visibleElements.length) {
+          await touchProjectMeta(projectId, {
+            thumbnailDataUrl: undefined,
+          });
+        } else {
+          scheduleProjectThumbnailUpdate(projectId, elements, appState, files);
+        }
+      } else {
+        // 无活跃项目 id 时回退旧版单文档存储（多项目模式以 IDB 为准，避免双写错位）
+        saveDataStateToLocalStorage(elements, appState);
+      }
 
       await this.fileStorage.saveFiles({
         elements,
@@ -148,6 +172,11 @@ export class LocalData {
 
   static flushSave = () => {
     this._save.flush();
+  };
+
+  /** 丢弃尚未执行的 debounce 保存（如首屏加载前误触 onChange 入队的快照） */
+  static cancelPendingSave = () => {
+    this._save.cancel();
   };
 
   private static locker = new Locker<SavingLockTypes>();

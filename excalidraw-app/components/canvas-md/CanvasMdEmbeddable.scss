@@ -1,0 +1,418 @@
+/* MD 文档卡片：仅 HTML 层呈现，画布上不绘制粗糙 embeddable 底图 */
+.canvas-md-block-host {
+  --canvas-md-bg: #ffffff;
+  --canvas-md-shadow: 0 8px 28px rgba(0, 0, 0, 0.07),
+    0 2px 8px rgba(0, 0, 0, 0.04);
+  /* 内缩滚动层，滚动条与 embeddable 选区线留白；host 白底铺满 */
+  --canvas-md-chrome-inset-x: 24px;
+  --canvas-md-chrome-inset-y: 28px;
+  position: relative;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  background: var(--canvas-md-bg);
+  box-shadow: var(--canvas-md-shadow);
+
+  .excalidraw.theme--dark & {
+    --canvas-md-bg: rgba(163, 159, 159, 0.21);
+    --canvas-md-shadow: 0 10px 32px rgba(0, 0, 0, 0.35),
+      0 0 0 1px rgba(255, 255, 255, 0.06);
+  }
+
+  /* 左右对称内缩；底边留白给横向滚动条 */
+  padding-left: var(--canvas-md-chrome-inset-x);
+  padding-right: var(--canvas-md-chrome-inset-x);
+  padding-bottom: var(--canvas-md-chrome-inset-y);
+
+  /* flex 子项需 min-height:0，否则 overflow 无法产生滚动 */
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+
+  /* 挂 body + fixed，与成图 labels 同层，在选区线之上且保持 6px 间距 */
+  &__size-row--portal {
+    position: fixed;
+    z-index: var(--zIndex-design-assistant-canvas-labels-chrome);
+    transform: translateY(-100%);
+    box-sizing: border-box;
+    min-width: 0;
+    pointer-events: none;
+  }
+}
+
+/* Portal 自绘滚动条：fixed + 视口像素宽度，不受 embeddable transform / 全局 4px 滚动条影响 */
+.canvas-md-custom-scrollbar-rail {
+  --canvas-md-scrollbar-track: rgba(0, 0, 0, 0.16);
+  --canvas-md-scrollbar-thumb: rgba(0, 0, 0, 0.52);
+  --canvas-md-scrollbar-thumb-hover: rgba(0, 0, 0, 0.68);
+  position: fixed;
+  z-index: var(--zIndex-design-assistant-canvas-labels-chrome);
+  box-sizing: border-box;
+  border-radius: 4px;
+  background: var(--canvas-md-scrollbar-track);
+  pointer-events: none;
+  overflow: hidden;
+
+  &--interactive {
+    pointer-events: auto;
+    cursor: default;
+  }
+
+  &.theme--dark {
+    --canvas-md-scrollbar-track: rgba(255, 255, 255, 0.16);
+    --canvas-md-scrollbar-thumb: rgba(255, 255, 255, 0.48);
+    --canvas-md-scrollbar-thumb-hover: rgba(255, 255, 255, 0.64);
+  }
+
+  &--hover .canvas-md-custom-scrollbar-thumb,
+  &--dragging .canvas-md-custom-scrollbar-thumb {
+    background: var(--canvas-md-scrollbar-thumb-hover);
+  }
+}
+
+.canvas-md-custom-scrollbar-thumb {
+  position: absolute;
+  left: 0;
+  top: 0;
+  border-radius: 4px;
+  background: var(--canvas-md-scrollbar-thumb);
+  pointer-events: none;
+}
+
+.canvas-md-custom-scrollbar-rail--vertical .canvas-md-custom-scrollbar-thumb {
+  right: 0;
+}
+
+.canvas-md-custom-scrollbar-rail--horizontal .canvas-md-custom-scrollbar-thumb {
+  height: 100%;
+}
+
+.canvas-md-block {
+  --canvas-md-fg: #1d1d1f;
+  --canvas-md-muted: #86868b;
+  --canvas-md-border: rgba(0, 0, 0, 0.08);
+  --canvas-md-code-bg: #f5f5f7;
+  /* 宽 ≤3600 默认 80px；宽 >3600 由 computeCanvasMdTypographyVars 按场景宽动态覆盖 */
+  --canvas-md-font-size: 80px;
+  --canvas-md-small-font-size: 70px;
+  --canvas-md-tiny-font-size: 60px;
+  --canvas-md-table-font-size: 64px;
+  --canvas-md-padding-y: 16px;
+  --canvas-md-padding-x: 16px;
+  --canvas-md-badge-height: 117px;
+  --canvas-md-badge-padding-x: 43px;
+  --canvas-md-cell-padding-y: 27px;
+  --canvas-md-cell-padding-x: 32px;
+  --canvas-md-min-readable-width: 8534px;
+
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  flex: 1 1 auto;
+  /* >= 1600px：内容在容器内换行，不出现横向滚动条 */
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  padding: var(--canvas-md-padding-y) var(--canvas-md-padding-x);
+  border-radius: 0;
+  background: transparent;
+  color: var(--canvas-md-fg);
+  /* 选中态由 Excalidraw 画布选区表达，卡片不再叠加描边/光晕 */
+  border: none;
+  box-shadow: none;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB",
+    "Microsoft YaHei", sans-serif;
+  font-size: var(--canvas-md-font-size);
+  line-height: 1.65;
+  letter-spacing: 0;
+  pointer-events: none;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+
+  .excalidraw.theme--dark & {
+    --canvas-md-fg: #f2f2f7;
+    --canvas-md-muted: #98989d;
+    --canvas-md-border: rgba(255, 255, 255, 0.1);
+    --canvas-md-code-bg: #1c1c1e;
+  }
+
+  &::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  &--selected,
+  &--editing {
+    pointer-events: auto;
+  }
+
+  /* 仅画布 MD 卡片内隐藏原生滚动条（Portal 自绘）；勿写成 &__table-wrap，否则会泄漏到对话框 markdown */
+  .canvas-md-block__table-wrap {
+    margin: 0;
+    max-width: 100%;
+    overflow-x: hidden;
+    overflow-y: visible;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+      width: 0;
+      height: 0;
+    }
+  }
+
+  &--editing {
+    user-select: text;
+    -webkit-user-select: text;
+    box-shadow: none;
+    padding: 0;
+    background: transparent;
+    border: none;
+    outline: none;
+  }
+
+  &--empty {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    justify-content: flex-start;
+    gap: 53px;
+  }
+
+  &__body {
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  &__placeholder-badge {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 149px;
+    height: var(--canvas-md-badge-height);
+    padding: 0 var(--canvas-md-badge-padding-x);
+    border-radius: 32px;
+    background: var(--canvas-md-code-bg);
+    color: var(--canvas-md-muted);
+    font-size: var(--canvas-md-tiny-font-size);
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    pointer-events: none;
+  }
+
+  &__placeholder {
+    color: var(--canvas-md-muted);
+    font-size: var(--canvas-md-small-font-size);
+    line-height: 1.5;
+    pointer-events: none;
+  }
+
+  &__heading {
+    margin: 0 0 32px;
+    font-size: var(--canvas-md-font-size);
+    font-weight: 600;
+    color: var(--canvas-md-fg);
+    line-height: 1.45;
+  }
+
+  &__paragraph {
+    margin: 0 0 32px;
+    color: var(--canvas-md-fg);
+  }
+
+  &__list {
+    margin: 0 0 32px 1.15em;
+    padding: 0;
+    color: var(--canvas-md-fg);
+  }
+
+  li {
+    margin: 0 0 21px;
+  }
+
+  &__table {
+    width: 100%;
+    min-width: 0;
+    table-layout: fixed;
+    border-collapse: collapse;
+    font-size: var(--canvas-md-table-font-size);
+    line-height: 1.5;
+
+    th,
+    td {
+      padding: var(--canvas-md-cell-padding-y) var(--canvas-md-cell-padding-x);
+      border: 1px solid var(--canvas-md-border);
+      text-align: left;
+      vertical-align: top;
+      min-width: 0;
+      white-space: normal;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+    }
+
+    th {
+      font-weight: 600;
+      background: var(--canvas-md-code-bg);
+      color: var(--canvas-md-fg);
+    }
+
+    td {
+      color: var(--canvas-md-fg);
+    }
+
+    tbody tr:nth-child(even) td {
+      background: rgba(0, 0, 0, 0.02);
+    }
+  }
+
+  .excalidraw.theme--dark & {
+    &__table tbody tr:nth-child(even) td {
+      background: rgba(255, 255, 255, 0.03);
+    }
+  }
+
+  strong {
+    font-weight: 600;
+    color: var(--canvas-md-fg);
+  }
+
+  &__editor {
+    box-sizing: border-box;
+    width: 100%;
+    height: 100%;
+    min-height: 100%;
+    max-width: 100%;
+    resize: none;
+    overflow: auto;
+    overflow-x: hidden;
+    scrollbar-width: none;
+
+    &::-webkit-scrollbar {
+      display: none;
+      width: 0;
+      height: 0;
+    }
+    border: none !important;
+    border-radius: 0;
+    padding: var(--canvas-md-padding-y) var(--canvas-md-padding-x);
+    background: var(--canvas-md-bg);
+    color: var(--canvas-md-fg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+      "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB",
+      "Microsoft YaHei", sans-serif;
+    font-size: var(--canvas-md-font-size);
+    line-height: 1.65;
+    /* 覆盖 .excalidraw textarea:not(.excalidraw-wysiwyg) { white-space: nowrap } */
+    white-space: pre-wrap !important;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    outline: none;
+    box-shadow: none;
+    appearance: none;
+    -webkit-appearance: none;
+
+    &:focus,
+    &:focus-visible {
+      outline: none;
+      box-shadow: none;
+      border: none;
+    }
+  }
+}
+
+/* 场景宽 < 1600（与右上角尺寸宽、CANVAS_MD_WRAP_MIN_WIDTH 一致）：允许横向滚动 */
+.canvas-md-block--narrow-width {
+  overflow-wrap: normal;
+  word-break: normal;
+  overflow-x: auto;
+
+  .canvas-md-block__table-wrap {
+    width: 100%;
+    min-width: 0;
+    overflow-x: visible;
+    overflow-y: visible;
+  }
+
+  .canvas-md-block__table {
+    width: max-content;
+    min-width: max(100%, var(--canvas-md-min-readable-width));
+    table-layout: auto;
+
+    th,
+    td {
+      min-width: 491px;
+      max-width: 1493px;
+      overflow-wrap: break-word;
+      word-break: normal;
+    }
+  }
+
+  &.canvas-md-block--editing {
+    .canvas-md-block__editor {
+      overflow-x: auto;
+    }
+  }
+}
+
+/* 与方形选区一致：去掉 embeddable 默认圆角裁剪 */
+.excalidraw__embeddable-container.is-qinghui-canvas-md {
+  --embeddable-radius: 0px;
+
+  .excalidraw__embeddable-container__inner,
+  .excalidraw__embeddable__outer,
+  .excalidraw__embeddable__content,
+  .excalidraw__embeddable__content > * {
+    border-radius: 0 !important;
+  }
+
+  .excalidraw__embeddable-container__inner,
+  .excalidraw__embeddable__content {
+    /* MD 为文档编辑器，不做 embeddable 默认 overflow 裁剪 */
+    overflow: visible;
+  }
+
+  .excalidraw__embeddable__content > .canvas-md-block-host {
+    /* flex 子项默认 min-width:auto 会按表格 intrinsic 宽度撑开并触发横向滚动 */
+    min-width: 0;
+    align-self: stretch;
+  }
+
+  .excalidraw__embeddable__content > .canvas-md-block-host > .canvas-md-block {
+    width: 100%;
+    height: 100%;
+  }
+
+  .excalidraw__embeddable__outer {
+    padding: 0 !important;
+  }
+
+  /* 选中/编辑时启用 HTML 层指针事件，避免单击落到底层画布导致失焦退出编辑 */
+  &.is-selected,
+  &:has(.canvas-md-block--editing) {
+    .excalidraw__embeddable-container__inner {
+      pointer-events: auto !important;
+    }
+  }
+
+  &:has(.canvas-md-block--editing) {
+    pointer-events: auto;
+
+    .excalidraw__embeddable-container__inner,
+    .excalidraw__embeddable__outer,
+    .excalidraw__embeddable__content {
+      border: none;
+      box-shadow: none;
+      outline: none;
+    }
+  }
+}

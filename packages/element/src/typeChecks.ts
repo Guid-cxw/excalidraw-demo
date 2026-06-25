@@ -52,7 +52,7 @@ export const isEmbeddableElement = (
 /** 与 excalidraw-app `designAssistantCanvasImage` 写入的 `customData` 键一致 */
 export const DESIGN_ASSISTANT_IMAGE_MARK = "designAssistantImage" as const;
 
-/** 设计助手成视频（embeddable + `embedAsVideo`），选区需贴边无额外 padding */
+/** 设计助手成视频（embeddable + 设计助手 mark），选区需贴边无额外 padding */
 export const isDesignAssistantEmbeddableVideoElement = (
   element: ExcalidrawElement | null | undefined,
 ): element is ExcalidrawEmbeddableElement => {
@@ -63,7 +63,12 @@ export const isDesignAssistantEmbeddableVideoElement = (
   if (!raw || typeof raw !== "object") {
     return false;
   }
-  return (raw as { embedAsVideo?: boolean }).embedAsVideo === true;
+  const mark = raw as { embedAsVideo?: boolean; sourceImageUrl?: string };
+  if (mark.embedAsVideo === true) {
+    return true;
+  }
+  // 上传/历史场景：仅有 sourceImageUrl、未写 embedAsVideo 时仍视为成视频
+  return typeof mark.sourceImageUrl === "string" && mark.sourceImageUrl.trim().length > 0;
 };
 
 /** 设计助手成视频的播放地址（存于 `customData`，不占用 `element.link`） */
@@ -81,6 +86,97 @@ export const getDesignAssistantEmbeddableVideoSrc = (
   return url || null;
 };
 
+/** 清绘画布 Markdown 块（embeddable + `qinghuiCanvasMd`） */
+export const QINGHUI_CANVAS_MD_EMBEDDABLE_LINK = "qinghui://canvas-md" as const;
+
+export const QINGHUI_CANVAS_MD_CUSTOM_DATA_KEY = "qinghuiCanvasMd" as const;
+
+export type QinghuiCanvasMdCustomData = {
+  markdown: string;
+  /** 画布 MD 块左上角展示名 */
+  title?: string;
+  /** 锁定场景外框尺寸，预览态不做内容自适应缩小 */
+  lockSceneSize?: boolean;
+  lockedSceneWidth?: number;
+  lockedSceneHeight?: number;
+};
+
+export const isQinghuiCanvasMdEmbeddableLink = (
+  link: string | null | undefined,
+): boolean => {
+  if (!link) {
+    return false;
+  }
+  return (
+    link === QINGHUI_CANVAS_MD_EMBEDDABLE_LINK ||
+    link.startsWith(`${QINGHUI_CANVAS_MD_EMBEDDABLE_LINK}/`)
+  );
+};
+
+/** 用户可见的超链接；MD 内部标识链接不算 */
+export const getElementUserFacingLink = (
+  element: ExcalidrawElement,
+): string | null => {
+  if (!element.link || isQinghuiCanvasMdEmbeddableLink(element.link)) {
+    return null;
+  }
+  return element.link;
+};
+
+export const isQinghuiCanvasMdEmbeddableElement = (
+  element: ExcalidrawElement | null | undefined,
+): element is ExcalidrawEmbeddableElement => {
+  if (!isEmbeddableElement(element)) {
+    return false;
+  }
+  if (element.link === QINGHUI_CANVAS_MD_EMBEDDABLE_LINK) {
+    return true;
+  }
+  const raw = element.customData?.[QINGHUI_CANVAS_MD_CUSTOM_DATA_KEY];
+  return (
+    raw != null &&
+    typeof raw === "object" &&
+    typeof (raw as QinghuiCanvasMdCustomData).markdown === "string"
+  );
+};
+
+/** 仅返回 boolean；用于否定条件，避免 TS 误收窄 embeddable 联合类型 */
+export const isQinghuiCanvasMdEmbeddableElementMatch = (
+  element: ExcalidrawElement | null | undefined,
+): boolean => isQinghuiCanvasMdEmbeddableElement(element);
+
+export const readQinghuiCanvasMdMarkdown = (
+  element: ExcalidrawElement | null | undefined,
+): string => {
+  if (!isQinghuiCanvasMdEmbeddableElement(element)) {
+    return "";
+  }
+  const raw = element.customData?.[QINGHUI_CANVAS_MD_CUSTOM_DATA_KEY];
+  if (raw && typeof raw === "object") {
+    const md = (raw as QinghuiCanvasMdCustomData).markdown;
+    if (typeof md === "string") {
+      return md;
+    }
+  }
+  return "";
+};
+
+export const readQinghuiCanvasMdTitle = (
+  element: ExcalidrawElement | null | undefined,
+): string => {
+  if (!isQinghuiCanvasMdEmbeddableElement(element)) {
+    return "";
+  }
+  const raw = element.customData?.[QINGHUI_CANVAS_MD_CUSTOM_DATA_KEY];
+  if (raw && typeof raw === "object") {
+    const title = (raw as QinghuiCanvasMdCustomData).title;
+    if (typeof title === "string") {
+      return title.trim();
+    }
+  }
+  return "";
+};
+
 /** 是否在画布上展示 Excalidraw 外链/链接手柄（设计助手成视频默认不展示） */
 export const shouldShowElementLinkHandle = (
   element: ExcalidrawElement,
@@ -88,7 +184,10 @@ export const shouldShowElementLinkHandle = (
   if (isDesignAssistantEmbeddableVideoElement(element)) {
     return false;
   }
-  return !!element.link;
+  if (isQinghuiCanvasMdEmbeddableElement(element)) {
+    return false;
+  }
+  return !!getElementUserFacingLink(element);
 };
 
 /**
@@ -99,6 +198,9 @@ export const shouldAutoOpenHyperlinkPopupOnSelect = (
   element: ExcalidrawElement | null | undefined,
 ): boolean => {
   if (!element) {
+    return false;
+  }
+  if (isQinghuiCanvasMdEmbeddableElement(element)) {
     return false;
   }
   if (element.link) {

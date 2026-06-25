@@ -1,4 +1,24 @@
 .excalidraw {
+  /* 查找侧栏靠左，避免与右侧设计助手对话窗重叠 */
+  .app-sidebar--dock-left.sidebar {
+    left: 0;
+    right: auto;
+    border-left: 0;
+    border-right: 1px solid var(--sidebar-border-color);
+
+    :root[dir="rtl"] & {
+      left: auto;
+      right: 0;
+      border-right: 0;
+      border-left: 1px solid var(--sidebar-border-color);
+    }
+  }
+
+  &:has(.app-sidebar--dock-left.sidebar--docked) .layer-ui__wrapper {
+    left: var(--right-sidebar-width);
+    width: calc(100% - var(--right-sidebar-width)) !important;
+  }
+
   .app-sidebar-promo-container {
     padding: 0.75rem;
     display: flex;

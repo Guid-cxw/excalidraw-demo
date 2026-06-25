@@ -13,17 +13,17 @@ export default defineConfig(({ mode }) => {
   const envVars = loadEnv(mode, `../`);
   // https://vitejs.dev/config/
   return {
-    base: "/canvas/",
+    base: "/qh/",
     server: {
       host: true,
       port: Number(envVars.VITE_APP_PORT || 3000),
-      // open the browser
-      open: true,
+      // 开发启动时打开入口页
+      open: "/qh/home",
       proxy: {
-        "/biye": {
+        "/art": {
           target: envVars.VITE_APP_API_PROXY,
           changeOrigin: true,
-          rewrite: (path) => path.replace(/^\/biye/, ""),
+          rewrite: (path) => path.replace(/^\/art/, ""),
         },
       },
     },
@@ -244,24 +244,19 @@ export default defineConfig(({ mode }) => {
               sizes: "180x180",
             },
             {
-              src: "favicon-32x32.png",
-              sizes: "32x32",
-              type: "image/png",
-            },
-            {
-              src: "favicon-16x16.png",
-              sizes: "16x16",
-              type: "image/png",
+              src: "favicon.ico",
+              sizes: "48x48",
+              type: "image/x-icon",
             },
           ],
-          start_url: "/",
+          start_url: "/home",
           id: "excalidraw",
           display: "standalone",
           theme_color: "#121212",
           background_color: "#ffffff",
           file_handlers: [
             {
-              action: "/",
+              action: "/canvas",
               accept: {
                 "application/vnd.excalidraw+json": [".excalidraw"],
               },

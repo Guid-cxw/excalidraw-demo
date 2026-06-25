@@ -333,9 +333,7 @@
     min-width: 0;
 
     &:hover {
-      .design-assistant__history-item:not(
-          .design-assistant__history-item--active
-        ) {
+      .design-assistant__history-item:not(.design-assistant__history-item--active) {
         background: var(--da-history-item-selected-bg);
       }
 

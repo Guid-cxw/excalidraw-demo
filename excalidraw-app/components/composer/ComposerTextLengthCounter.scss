@@ -1,0 +1,22 @@
+.composer-text-length-counter {
+  display: flex;
+  justify-content: flex-end;
+  width: 100%;
+  margin-top: -0.125rem;
+  padding: 0 0.125rem 0.1875rem;
+  box-sizing: border-box;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  color: #b0b0b5;
+  user-select: none;
+  pointer-events: none;
+}
+
+.composer-text-length-counter--at-limit {
+  color: #999999;
+}
+
+.composer-text-length-counter__value {
+  font-weight: 400;
+}

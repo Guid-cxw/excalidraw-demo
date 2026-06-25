@@ -1,5 +1,5 @@
 import {
-  COLOR_PALETTE,
+  DEFAULT_CANVAS_BACKGROUND_COLOR,
   ARROW_TYPE,
   DEFAULT_ELEMENT_PROPS,
   DEFAULT_FONT_FAMILY,
@@ -46,6 +46,7 @@ export const getDefaultAppState = (): Omit<
     activeEmbeddable: null,
     newElement: null,
     editingTextElement: null,
+    editingCanvasMdElementId: null,
     editingGroupId: null,
     activeTool: {
       type: "selection",
@@ -106,7 +107,7 @@ export const getDefaultAppState = (): Omit<
     editingFrame: null,
     elementsToHighlight: null,
     toast: null,
-    viewBackgroundColor: COLOR_PALETTE.white,
+    viewBackgroundColor: DEFAULT_CANVAS_BACKGROUND_COLOR,
     zenModeEnabled: false,
     zoom: {
       value: 1 as NormalizedZoomValue,
@@ -178,6 +179,7 @@ const APP_STATE_STORAGE_CONF = (<
   activeEmbeddable: { browser: false, export: false, server: false },
   newElement: { browser: false, export: false, server: false },
   editingTextElement: { browser: false, export: false, server: false },
+  editingCanvasMdElementId: { browser: false, export: false, server: false },
   editingGroupId: { browser: true, export: false, server: false },
   activeTool: { browser: true, export: false, server: false },
   preferredSelectionTool: { browser: true, export: false, server: false },

@@ -1,7 +1,8 @@
 import { round } from "@excalidraw/math";
 import clsx from "clsx";
 import debounce from "lodash.debounce";
-import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import {
   CLASSES,
@@ -11,7 +12,10 @@ import {
   getLineHeight,
 } from "@excalidraw/common";
 
-import { isElementCompletelyInViewport } from "@excalidraw/element";
+import {
+  isElementCompletelyInViewport,
+  makeNextSelectedElementIds,
+} from "@excalidraw/element";
 
 import { measureText } from "@excalidraw/element";
 
@@ -28,11 +32,12 @@ import { isTextElement, isFrameLikeElement } from "@excalidraw/element";
 import { getDefaultFrameName } from "@excalidraw/element/frame";
 
 import type {
+  ExcalidrawElement,
   ExcalidrawFrameLikeElement,
   ExcalidrawTextElement,
 } from "@excalidraw/element/types";
 
-import { atom, useAtom } from "../editor-jotai";
+import { atom, useAtom, useAtomValue } from "../editor-jotai";
 
 import { useStable } from "../hooks/useStable";
 import { t } from "../i18n";
@@ -46,6 +51,8 @@ import {
   searchIcon,
   frameToolIcon,
   TextIcon,
+  ImageIcon,
+  playerPlayIcon,
 } from "./icons";
 
 import "./SearchMenu.scss";
@@ -57,8 +64,16 @@ export const searchItemInFocusAtom = atom<number | null>(null);
 
 const SEARCH_DEBOUNCE = 350;
 
-type SearchMatchItem = {
-  element: ExcalidrawTextElement | ExcalidrawFrameLikeElement;
+export type SearchQuery = string & { _brand: "SearchQuery" };
+
+export type SearchMatchKind = "frame" | "text" | "image" | "video";
+
+export type SearchMatchItem = {
+  element:
+    | ExcalidrawTextElement
+    | ExcalidrawFrameLikeElement
+    | ExcalidrawElement;
+  kind: SearchMatchKind;
   searchQuery: SearchQuery;
   index: number;
   preview: {
@@ -68,14 +83,58 @@ type SearchMatchItem = {
     moreAfter: boolean;
   };
   matchedLines: SearchMatch["matchedLines"];
+  /** 聚焦时选中整元素并居中视口（如画布图片/视频） */
+  focusWholeElement?: boolean;
 };
+
+export type CanvasSearchExtraProvider = (
+  searchQuery: SearchQuery,
+  app: AppClassProperties,
+) => SearchMatchItem[];
+
+export type CanvasSearchWholeElementScrollHandler = (
+  app: AppClassProperties,
+  setAppState: ReturnType<typeof useExcalidrawSetAppState>,
+  match: SearchMatchItem,
+) => void;
+
+export type CanvasSearchHandlers = {
+  getExtraMatches: CanvasSearchExtraProvider;
+  scrollWholeElementMatch: CanvasSearchWholeElementScrollHandler;
+};
+
+/** 应用层扩展：画布媒体搜索与滚动（由 excalidraw-app 注入） */
+export const canvasSearchHandlersAtom = atom<CanvasSearchHandlers | null>(null);
 
 type SearchMatches = {
   nonce: number | null;
   items: SearchMatchItem[];
 };
 
-type SearchQuery = string & { _brand: "SearchQuery" };
+function scrollToWholeElementSearchMatchDefault(
+  app: AppClassProperties,
+  setAppState: ReturnType<typeof useExcalidrawSetAppState>,
+  match: SearchMatchItem,
+) {
+  const element = app.scene.getElement(match.element.id) ?? match.element;
+
+  setAppState((state) => ({
+    selectedElementIds: makeNextSelectedElementIds(
+      { [element.id]: true },
+      state,
+    ),
+    selectedGroupIds: {},
+    activeEmbeddable: null,
+  }));
+
+  requestAnimationFrame(() => {
+    app.scrollToContent(element, {
+      animate: true,
+      duration: 300,
+      canvasOffsets: app.getEditorUIOffsets(),
+    });
+  });
+}
 
 export const SearchMenu = () => {
   const app = useApp();
@@ -96,7 +155,19 @@ export const SearchMenu = () => {
   const lastSceneNonceRef = useRef<number | undefined>(undefined);
 
   const [focusIndex, setFocusIndex] = useAtom(searchItemInFocusAtom);
+  const canvasSearchHandlers = useAtomValue(canvasSearchHandlersAtom);
   const elementsMap = app.scene.getNonDeletedElementsMap();
+
+  const scrollToWholeElementMatch = useCallback(
+    (match: SearchMatchItem) => {
+      if (canvasSearchHandlers?.scrollWholeElementMatch) {
+        canvasSearchHandlers.scrollWholeElementMatch(app, setAppState, match);
+        return;
+      }
+      scrollToWholeElementSearchMatchDefault(app, setAppState, match);
+    },
+    [app, canvasSearchHandlers, setAppState],
+  );
 
   useEffect(() => {
     if (isSearching) {
@@ -107,7 +178,11 @@ export const SearchMenu = () => {
       app.scene.getSceneNonce() !== lastSceneNonceRef.current
     ) {
       searchedQueryRef.current = null;
-      handleSearch(searchQuery, app, (matchItems, index) => {
+      handleSearch(
+        searchQuery,
+        app,
+        canvasSearchHandlers?.getExtraMatches ?? null,
+        (matchItems, index) => {
         setSearchMatches({
           nonce: randomInteger(),
           items: matchItems,
@@ -135,6 +210,7 @@ export const SearchMenu = () => {
     app,
     setAppState,
     setFocusIndex,
+    canvasSearchHandlers,
     lastSceneNonceRef,
   ]);
 
@@ -189,11 +265,35 @@ export const SearchMenu = () => {
     });
   }, [focusIndex, setAppState]);
 
+  const handleSearchResultClick = useCallback(
+    (index: number) => {
+      const match = searchMatches.items[index];
+      if (index === focusIndex && match?.focusWholeElement) {
+        scrollToWholeElementMatch(match);
+        return;
+      }
+      setFocusIndex(index);
+    },
+    [focusIndex, scrollToWholeElementMatch, searchMatches.items, setFocusIndex],
+  );
+
   useEffect(() => {
     if (searchMatches.items.length > 0 && focusIndex !== null) {
       const match = searchMatches.items[focusIndex];
 
       if (match) {
+        if (match.focusWholeElement) {
+          scrollToWholeElementMatch(match);
+          return;
+        }
+
+        if (
+          !isTextElement(match.element) &&
+          !isFrameLikeElement(match.element)
+        ) {
+          return;
+        }
+
         const zoomValue = app.state.zoom.value;
 
         const matchAsElement = newTextElement({
@@ -258,7 +358,7 @@ export const SearchMenu = () => {
         }
       }
     }
-  }, [focusIndex, searchMatches, app]);
+  }, [focusIndex, searchMatches, app, setAppState, scrollToWholeElementMatch]);
 
   useEffect(() => {
     return () => {
@@ -360,7 +460,11 @@ export const SearchMenu = () => {
             setInputValue(value);
             setIsSearching(true);
             const searchQuery = value.trim() as SearchQuery;
-            handleSearch(searchQuery, app, (matchItems, index) => {
+            handleSearch(
+        searchQuery,
+        app,
+        canvasSearchHandlers?.getExtraMatches ?? null,
+        (matchItems, index) => {
               setSearchMatches({
                 nonce: randomInteger(),
                 items: matchItems,
@@ -428,7 +532,7 @@ export const SearchMenu = () => {
 
       <MatchList
         matches={searchMatches}
-        onItemClick={setFocusIndex}
+        onItemClick={handleSearchResultClick}
         focusIndex={focusIndex}
         searchQuery={searchQuery}
       />
@@ -485,55 +589,101 @@ interface MatchListProps {
 }
 
 const MatchListBase = (props: MatchListProps) => {
-  const frameNameMatches = useMemo(
-    () =>
-      props.matches.items.filter((match) => isFrameLikeElement(match.element)),
-    [props.matches],
-  );
+  const groupedMatches = useMemo(() => {
+    const frame: SearchMatchItem[] = [];
+    const image: SearchMatchItem[] = [];
+    const video: SearchMatchItem[] = [];
+    const text: SearchMatchItem[] = [];
 
-  const textMatches = useMemo(
-    () => props.matches.items.filter((match) => isTextElement(match.element)),
-    [props.matches],
-  );
+    for (const match of props.matches.items) {
+      switch (match.kind) {
+        case "frame":
+          frame.push(match);
+          break;
+        case "image":
+          image.push(match);
+          break;
+        case "video":
+          video.push(match);
+          break;
+        case "text":
+          text.push(match);
+          break;
+      }
+    }
+
+    return { frame, image, video, text };
+  }, [props.matches]);
+
+  const imageOffset = groupedMatches.frame.length;
+  const videoOffset = imageOffset + groupedMatches.image.length;
+  const textOffset = videoOffset + groupedMatches.video.length;
+
+  const renderSection = (
+    title: string,
+    icon: ReactNode,
+    sectionMatches: SearchMatchItem[],
+    indexOffset: number,
+    showDividerAfter: boolean,
+  ) => {
+    if (sectionMatches.length === 0) {
+      return null;
+    }
+
+    return (
+      <div className="layer-ui__search-result-container">
+        <div className="layer-ui__search-result-title">
+          <div className="title-icon">{icon}</div>
+          <div>{title}</div>
+        </div>
+        {sectionMatches.map((searchMatch, index) => (
+          <ListItem
+            key={searchMatch.element.id + searchMatch.index}
+            searchQuery={props.searchQuery}
+            preview={searchMatch.preview}
+            highlighted={index + indexOffset === props.focusIndex}
+            onClick={() => props.onItemClick(index + indexOffset)}
+          />
+        ))}
+        {showDividerAfter && <div className="layer-ui__divider" />}
+      </div>
+    );
+  };
+
+  const hasLaterSections =
+    groupedMatches.image.length > 0 ||
+    groupedMatches.video.length > 0 ||
+    groupedMatches.text.length > 0;
 
   return (
     <div>
-      {frameNameMatches.length > 0 && (
-        <div className="layer-ui__search-result-container">
-          <div className="layer-ui__search-result-title">
-            <div className="title-icon">{frameToolIcon}</div>
-            <div>{t("search.frames")}</div>
-          </div>
-          {frameNameMatches.map((searchMatch, index) => (
-            <ListItem
-              key={searchMatch.element.id + searchMatch.index}
-              searchQuery={props.searchQuery}
-              preview={searchMatch.preview}
-              highlighted={index === props.focusIndex}
-              onClick={() => props.onItemClick(index)}
-            />
-          ))}
-
-          {textMatches.length > 0 && <div className="layer-ui__divider" />}
-        </div>
+      {renderSection(
+        t("search.frames"),
+        frameToolIcon,
+        groupedMatches.frame,
+        0,
+        hasLaterSections,
       )}
-
-      {textMatches.length > 0 && (
-        <div className="layer-ui__search-result-container">
-          <div className="layer-ui__search-result-title">
-            <div className="title-icon">{TextIcon}</div>
-            <div>{t("search.texts")}</div>
-          </div>
-          {textMatches.map((searchMatch, index) => (
-            <ListItem
-              key={searchMatch.element.id + searchMatch.index}
-              searchQuery={props.searchQuery}
-              preview={searchMatch.preview}
-              highlighted={index + frameNameMatches.length === props.focusIndex}
-              onClick={() => props.onItemClick(index + frameNameMatches.length)}
-            />
-          ))}
-        </div>
+      {renderSection(
+        t("search.images"),
+        ImageIcon,
+        groupedMatches.image,
+        imageOffset,
+        groupedMatches.video.length > 0 || groupedMatches.text.length > 0,
+      )}
+      {renderSection(
+        t("search.videos"),
+        playerPlayIcon,
+        groupedMatches.video,
+        videoOffset,
+        groupedMatches.text.length > 0,
+      )}
+      {renderSection(
+        t("search.texts"),
+        TextIcon,
+        groupedMatches.text,
+        textOffset,
+        false,
       )}
     </div>
   );
@@ -545,8 +695,6 @@ const areEqual = (prevProps: MatchListProps, nextProps: MatchListProps) => {
     prevProps.focusIndex === nextProps.focusIndex
   );
 };
-
-const MatchList = memo(MatchListBase, areEqual);
 
 const getMatchPreview = (
   text: string,
@@ -784,10 +932,15 @@ const escapeSpecialCharacters = (string: string) => {
   return string.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
 };
 
+export { getMatchPreview, escapeSpecialCharacters as escapeCanvasSearchSpecialCharacters };
+
+const MatchList = memo(MatchListBase, areEqual);
+
 const handleSearch = debounce(
   (
     searchQuery: SearchQuery,
     app: AppClassProperties,
+    extraSearchProvider: CanvasSearchExtraProvider | null,
     cb: (matchItems: SearchMatchItem[], focusIndex: number | null) => void,
   ) => {
     if (!searchQuery || searchQuery === "") {
@@ -822,6 +975,7 @@ const handleSearch = debounce(
         if (matchedLines.length > 0) {
           textMatches.push({
             element: textEl,
+            kind: "text",
             searchQuery,
             preview,
             index: match.index,
@@ -849,6 +1003,7 @@ const handleSearch = debounce(
         if (matchedLines.length > 0) {
           frameMatches.push({
             element: frame,
+            kind: "frame",
             searchQuery,
             preview,
             index: match.index,
@@ -858,17 +1013,32 @@ const handleSearch = debounce(
       }
     }
 
+    const extraMatches = extraSearchProvider?.(searchQuery, app) ?? [];
+    const imageMatches: SearchMatchItem[] = [];
+    const videoMatches: SearchMatchItem[] = [];
+    for (const match of extraMatches) {
+      if (match.kind === "image") {
+        imageMatches.push(match);
+      } else if (match.kind === "video") {
+        videoMatches.push(match);
+      }
+    }
+
     const visibleIds = new Set(
       app.visibleElements.map((visibleElement) => visibleElement.id),
     );
 
-    // putting frame matches first
-    const matchItems: SearchMatchItem[] = [...frameMatches, ...textMatches];
+    const matchItems: SearchMatchItem[] = [
+      ...frameMatches,
+      ...imageMatches,
+      ...videoMatches,
+      ...textMatches,
+    ];
 
-    const focusIndex =
-      matchItems.findIndex((matchItem) =>
-        visibleIds.has(matchItem.element.id),
-      ) ?? null;
+    const foundIndex = matchItems.findIndex((matchItem) =>
+      visibleIds.has(matchItem.element.id),
+    );
+    const focusIndex = foundIndex >= 0 ? foundIndex : null;
 
     cb(matchItems, focusIndex);
   },

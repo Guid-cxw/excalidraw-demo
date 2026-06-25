@@ -74,7 +74,7 @@ import {
 } from "../data/FileManager";
 import { FileStatusStore } from "../data/fileStatusStore";
 import { LocalData } from "../data/LocalData";
-import { showAppToast } from "../utils/appToast";
+import { showAppToast } from "../lib";
 import {
   isSavedToFirebase,
   loadFilesFromFirebase,

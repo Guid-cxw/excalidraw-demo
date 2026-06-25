@@ -1,8 +1,10 @@
 import clsx from "clsx";
+import { useRef } from "react";
 
 import "./ToolIcon.scss";
 
 import { laserPointerToolIcon } from "./icons";
+import { instantTooltipPointerHandlers, useInstantTooltipAnchorCleanup } from "./Tooltip";
 
 import type { ToolButtonSize } from "./ToolButton";
 
@@ -17,8 +19,13 @@ type LaserPointerIconProps = {
 const DEFAULT_SIZE: ToolButtonSize = "small";
 
 export const LaserPointerButton = (props: LaserPointerIconProps) => {
+  const labelRef = useRef<HTMLLabelElement>(null);
+
+  useInstantTooltipAnchorCleanup(labelRef);
+
   return (
     <label
+      ref={labelRef}
       className={clsx(
         "ToolIcon ToolIcon__LaserPointer",
         `ToolIcon_size_${DEFAULT_SIZE}`,
@@ -26,7 +33,7 @@ export const LaserPointerButton = (props: LaserPointerIconProps) => {
           "is-mobile": props.isMobile,
         },
       )}
-      title={`${props.title}`}
+      {...instantTooltipPointerHandlers(props.title)}
     >
       <input
         className="ToolIcon_type_checkbox"

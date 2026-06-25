@@ -2,7 +2,9 @@ import { isDevEnv } from "@excalidraw/common";
 
 import type { NestedKeyOf } from "@excalidraw/common/utility-types";
 
-import { useAtomValue, editorJotaiStore, atom } from "./editor-jotai";
+import { useSyncExternalStore } from "react";
+
+import { editorJotaiStore, atom } from "./editor-jotai";
 import fallbackLangData from "./locales/en.json";
 import percentages from "./locales/percentages.json";
 
@@ -167,6 +169,11 @@ const editorLangCodeAtom = atom(defaultLang.code);
 // - component is rendered internally by <Excalidraw>, but the component
 //   is memoized w/o being updated on `langCode`, `AppState`, or `UIAppState`
 export const useI18n = () => {
-  const langCode = useAtomValue(editorLangCodeAtom);
+  const langCode = useSyncExternalStore(
+    (onStoreChange) =>
+      editorJotaiStore.sub(editorLangCodeAtom, onStoreChange),
+    () => editorJotaiStore.get(editorLangCodeAtom),
+    () => editorJotaiStore.get(editorLangCodeAtom),
+  );
   return { t, langCode };
 };

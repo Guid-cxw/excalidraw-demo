@@ -1,7 +1,7 @@
 .design-assistant-canvas-image-labels {
   position: fixed;
-  /* 须低于 `.layer-ui__wrapper`（--zIndex-layerUI，高于 body 上扩图九宫格等）；高于画布/SVG 层（1–3） */
-  z-index: var(--zIndex-svgLayer, 3);
+  /* 见 styles.scss `--zIndex-design-assistant-canvas-labels-chrome` */
+  z-index: var(--zIndex-design-assistant-canvas-labels-chrome);
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -28,7 +28,7 @@
 
 /* 扩图条激活时：须高于 `.layer-ui__wrapper`、全屏 `.excalidraw-eye-dropper-container`（同 10043 会抢命中）等；须低于 body 上档位/画幅下拉（--zIndex-toolbar-hover-flyout） */
 .design-assistant-canvas-image-labels--expand-stacking {
-  z-index: calc(var(--zIndex-toolbar-hover-flyout) - 1);
+  z-index: calc(var(--zIndex-toolbar-hover-flyout, 10060) - 1);
 }
 
 /* —— 浮动工具栏：在选区宽度内水平居中（参考图二：白底胶囊、深灰线标、轻阴影） —— */
@@ -233,153 +233,7 @@ button.design-assistant-canvas-image-labels__toolbar-item.design-assistant-canva
   padding-right: 8px;
 }
 
-/* —— 名称 / 尺寸行 —— */
-.design-assistant-canvas-image-labels__meta-row {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 0.5rem;
-  box-sizing: border-box;
-  font-size: 11px;
-  line-height: 1;
-  letter-spacing: 0.01em;
-  color: #555555;
-  height: 20px;
-  min-height: 20px;
-  max-height: 20px;
-  min-width: 0;
-}
-
-.design-assistant-canvas-image-labels__left {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  flex: 1 1 0%;
-  min-width: 0;
-  pointer-events: none;
-}
-
-.design-assistant-canvas-image-labels__name-hit {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
-  min-width: 0;
-  flex: 1 1 0%;
-  max-width: min(100%, var(--da-name-hit-max, 9999px));
-  cursor: text;
-  pointer-events: auto;
-}
-
-.design-assistant-canvas-image-labels__glyph {
-  flex: 0 0 auto;
-  align-self: center;
-  color: #555555;
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.design-assistant-canvas-image-labels__video-play-glyph {
-  flex: 0 0 auto;
-  align-self: center;
-  display: block;
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
-}
-
-.design-assistant-canvas-image-labels__title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 2.5em;
-}
-
-.design-assistant-canvas-image-labels__title--placeholder {
-  color: #999999;
-  font-style: normal;
-}
-
-.design-assistant-canvas-image-labels__title-input-wrap {
-  flex: 1 1 0%;
-  min-width: 0;
-  max-width: 100%;
-  display: flex;
-  align-items: center;
-  height: 100%;
-  pointer-events: auto;
-}
-
-.design-assistant-canvas-image-labels__title-input {
-  box-sizing: border-box;
-  display: inline-block;
-  width: max-content;
-  max-width: 100%;
-  min-width: 2ch;
-  margin: 0;
-  border: 1px solid #94a3b8;
-  border-radius: 2px;
-  height: 20px;
-  padding: 0 0.5rem;
-  font-family: inherit;
-  font-size: 12px;
-  line-height: 12px;
-  letter-spacing: inherit;
-  color: #333333;
-  background: #ffffff;
-  outline: none;
-  pointer-events: auto;
-  appearance: none;
-  -webkit-appearance: none;
-  field-sizing: content;
-  vertical-align: middle;
-}
-
-@supports not (field-sizing: content) {
-  .design-assistant-canvas-image-labels__title-input {
-    width: auto;
-    min-width: 4ch;
-  }
-
-  .design-assistant-canvas-image-labels--editing-title
-    .design-assistant-canvas-image-labels__title-input {
-    width: 100%;
-  }
-}
-
-.design-assistant-canvas-image-labels__title-input:focus {
-  border-color: #4facfe;
-  box-shadow: none;
-}
-
-.design-assistant-canvas-image-labels--editing-title
-  .design-assistant-canvas-image-labels__title-input {
-  display: block;
-  width: 100%;
-  min-width: 0;
-  field-sizing: fixed;
-}
-
-.design-assistant-canvas-image-labels--no-dims {
-  .design-assistant-canvas-image-labels__meta-row
-    .design-assistant-canvas-image-labels__left {
-    flex: 1 1 0%;
-  }
-
-  .design-assistant-canvas-image-labels__name-hit {
-    max-width: min(100%, var(--da-name-hit-max, 9999px));
-  }
-}
-
-.design-assistant-canvas-image-labels__dims {
-  flex: 0 0 auto;
-  margin-left: auto;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-  cursor: default;
-  user-select: none;
-  pointer-events: auto;
-}
+/* —— 名称 / 尺寸行：见 components/canvas-element-meta —— */
 
 /* 成视频角标：挂 body，高于 interactive 画布，避免选中时被挡住 */
 .design-assistant-canvas-video-chrome {
@@ -458,7 +312,7 @@ button.design-assistant-canvas-image-labels__toolbar-item.design-assistant-canva
 
 /* kjgn 处理中：挂到 body，盖住该图区域作提示；pointer-events 穿透，便于点击画布切换选区/获取焦点 */
 .design-assistant-canvas-image-labels__processing-mask {
-  z-index: 10040;
+  z-index: var(--zIndex-design-assistant-canvas-processing-mask);
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -484,7 +338,7 @@ button.design-assistant-canvas-image-labels__toolbar-item.design-assistant-canva
 
 /* 扩图：目标画幅框 + 九宫格（挂 body，低于处理中遮罩与流程提示） */
 .design-assistant-canvas-image-labels__expand-preview {
-  z-index: 10038;
+  z-index: var(--zIndex-design-assistant-canvas-expand-preview);
   box-sizing: border-box;
   pointer-events: none;
   overflow: visible;
@@ -521,7 +375,7 @@ button.design-assistant-canvas-image-labels__toolbar-item.design-assistant-canva
   user-select: none;
 }
 
-/* —— 「编辑文字」弹窗：参考稿配色，输入条 276×36 —— */
+/* —— 「编辑文字」弹窗：参考稿配色，输入条全宽 ×36 —— */
 .design-assistant-canvas-image-labels__edit-text-panel {
   display: flex;
   flex-direction: column;
@@ -538,19 +392,17 @@ button.design-assistant-canvas-image-labels__toolbar-item.design-assistant-canva
 
 .design-assistant-canvas-image-labels__edit-text-row {
   flex-shrink: 0;
-  width: 276px;
-  max-width: 100%;
+  width: 100%;
   box-sizing: border-box;
 }
 
-/* 整条输入外观：浅灰描边、白底、8px 圆角，固定 276×36（含边框） */
+/* 整条输入外观：浅灰描边、白底、8px 圆角，高度 36（含边框） */
 .design-assistant-canvas-image-labels__edit-text-field {
   display: flex;
   flex-direction: row;
   align-items: center;
   box-sizing: border-box;
-  width: 276px;
-  max-width: 100%;
+  width: 100%;
   height: 36px;
   min-height: 36px;
   max-height: 36px;
@@ -678,40 +530,22 @@ button.design-assistant-canvas-image-labels__edit-text-field-action-btn {
   overflow-y: auto;
   overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
-  scrollbar-gutter: stable;
-  /* Firefox：细滚动条 + 透明轨道 */
-  scrollbar-width: thin;
-  scrollbar-color: #c0c4cc transparent;
+  /* 隐藏滚动条，仍可用滚轮 / 触控滑动 */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
-/* WebKit：窄圆角滑块、透明轨道（与输入区留出间距靠内层 padding-right） */
 .design-assistant-canvas-image-labels__edit-text-panel-scroll::-webkit-scrollbar {
-  width: 5px;
-}
-
-.design-assistant-canvas-image-labels__edit-text-panel-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-.design-assistant-canvas-image-labels__edit-text-panel-scroll::-webkit-scrollbar-thumb {
-  background-color: #c0c4cc;
-  border-radius: 999px;
-  border: 1px solid transparent;
-  background-clip: padding-box;
-}
-
-.design-assistant-canvas-image-labels__edit-text-panel-scroll::-webkit-scrollbar-thumb:hover {
-  background-color: #a8abb2;
+  display: none;
 }
 
 .design-assistant-canvas-image-labels__edit-text-panel-scroll-inner {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
+  align-items: stretch;
   gap: 8px;
   box-sizing: border-box;
-  /* 与滚动条之间留白（参考图约 8–10px） */
-  padding-right: 10px;
+  width: 100%;
   min-width: 0;
 }
 
@@ -719,13 +553,12 @@ button.design-assistant-canvas-image-labels__edit-text-field-action-btn {
   display: flex;
   flex-direction: row;
   align-items: center;
-  justify-content: stretch;
+  justify-content: flex-end;
   gap: 10px;
   flex-shrink: 0;
 }
 
 .design-assistant-canvas-image-labels__edit-text-panel-btn {
-  flex: 1 1 0%;
   margin: 0;
   padding: 9px 14px;
   min-height: 36px;
@@ -755,12 +588,14 @@ button.design-assistant-canvas-image-labels__edit-text-field-action-btn {
   flex-direction: row;
   align-items: center;
   justify-content: center;
-  background: #5b9bd5;
+  gap: 4px;
+  background: #2f3640;
   color: #ffffff;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
 }
 
 .design-assistant-canvas-image-labels__edit-text-panel-btn--apply:hover:not(:disabled) {
-  background: #4a8ac9;
+  background: #3d4654;
   color: #ffffff;
 }
 
@@ -769,78 +604,7 @@ button.design-assistant-canvas-image-labels__edit-text-field-action-btn {
   color: #c0c4cc;
   cursor: not-allowed;
   opacity: 1;
-}
-
-/* —— 顶部提示：流程条（放大 / 扩图）+ Esc（下移，避开画布主工具栏） —— */
-/*
- * 叠放：扩图预览 10038 < 处理中遮罩 10040 < 本提示 10041 < `.layer-ui__wrapper`（--zIndex-layerUI 10042）
- * 若本提示与 layerUI 同为 10042 且挂在 body 后，会盖住主工具栏 Radix 下拉（其内容多在 layer 内仅 z-index:1）。
- * 工具栏 hover 飞层 --zIndex-toolbar-hover-flyout 10060 仍高于 10042。
- */
-.design-assistant-canvas-image-labels__toolbar-flow-hint {
-  position: fixed;
-  z-index: 10041;
-  left: 49.8%;
-  top: max(98px, calc(env(safe-area-inset-top, 0px) + 76px));
-  transform: translateX(-50%);
-  box-sizing: border-box;
-  display: inline-flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  padding: 7px 16px 8px;
-  min-height: 32px;
-  max-width: calc(100vw - 24px);
-  background: #ffffff;
-  border: 1px solid rgba(47, 54, 64, 0.08);
-  border-radius: 10px;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.8) inset,
-    0 1px 2px rgba(47, 54, 64, 0.04), 0 6px 20px rgba(47, 54, 64, 0.07),
-    0 16px 40px rgba(15, 23, 42, 0.06);
-  font-family: system-ui, -apple-system, "Segoe UI", "PingFang SC",
-    "Microsoft YaHei", sans-serif;
-  font-size: 0.75rem;
-  line-height: 1.35;
-  letter-spacing: 0.01em;
-  color: #2f3640;
-  -webkit-font-smoothing: antialiased;
-  pointer-events: none;
-  user-select: none;
-}
-
-.design-assistant-canvas-image-labels__toolbar-flow-hint-text {
-  white-space: nowrap;
-  font-weight: 400;
-}
-
-.design-assistant-canvas-image-labels__toolbar-flow-hint-kbd
-  ~ .design-assistant-canvas-image-labels__toolbar-flow-hint-text {
-  color: #5c6578;
-  font-size: 0.6875rem;
-  letter-spacing: 0.02em;
-}
-
-.design-assistant-canvas-image-labels__toolbar-flow-hint-kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 2.35em;
-  min-height: 20px;
-  padding: 2px 8px 3px;
-  margin: 0;
-  font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  font-size: 0.6875rem;
-  font-weight: 500;
-  line-height: 1.25;
-  letter-spacing: 0.04em;
-  color: #2f3640;
-  background: #ffffff;
-  border: 1px solid #e2e6ec;
-  border-bottom-color: #cdd3dc;
-  border-radius: 5px;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 1),
-    inset 0 -2px 3px rgba(47, 54, 64, 0.06);
+  box-shadow: none;
 }
 
 /* —— 流程条共用外壳：高清放大 / 扩图 —— */
@@ -1063,16 +827,16 @@ button.design-assistant-canvas-image-labels__toolbar-hd-run {
   gap: 4px;
   flex-shrink: 0;
   margin: 0 0 0 2px;
-  padding: 0 12px;
-  min-height: 36px;
+  padding: 6px 10px;
+  min-height: 28px;
   box-sizing: border-box;
   border: 1px solid transparent;
-  border-radius: 10px;
-  background: #1e293b;
+  border-radius: 8px;
+  background: #2f3640;
   color: #ffffff;
   font: inherit;
   font-size: 0.75rem;
-  font-weight: 400;
+  font-weight: 500;
   letter-spacing: normal;
   cursor: pointer;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
@@ -1081,14 +845,14 @@ button.design-assistant-canvas-image-labels__toolbar-hd-run {
 }
 
 button.design-assistant-canvas-image-labels__toolbar-hd-run:hover:not(:disabled) {
-  background: #334155;
+  background: #3d4654;
   border-color: rgba(255, 255, 255, 0.12);
   box-shadow: 0 3px 10px rgba(15, 23, 42, 0.28);
   transform: translateY(-1px);
 }
 
 button.design-assistant-canvas-image-labels__toolbar-hd-run:active:not(:disabled) {
-  background: #1e293b;
+  background: #2f3640;
   border-color: transparent;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.2);
   transform: translateY(0);

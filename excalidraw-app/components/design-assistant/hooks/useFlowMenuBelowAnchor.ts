@@ -1,6 +1,6 @@
 import { useLayoutEffect, useState, type RefObject } from "react";
 
-import { useCloseOnPointerDownOutside } from "./useCloseOnPointerDownOutside";
+import { useCloseOnPointerDownOutside } from "../../composer";
 
 type MenuPositionBox = { left: number; top: number };
 

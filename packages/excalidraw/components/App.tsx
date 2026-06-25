@@ -145,6 +145,9 @@ import {
   shouldLockResizeAspectRatio,
   getDesignAssistantEmbeddableVideoSrc,
   isDesignAssistantEmbeddableVideoElement,
+  isQinghuiCanvasMdEmbeddableElement,
+  isQinghuiCanvasMdEmbeddableElementMatch,
+  isQinghuiCanvasMdEmbeddableLink,
   shouldAutoOpenHyperlinkPopupOnSelect,
   isEmbeddableElement,
   isInitializedImageElement,
@@ -160,6 +163,7 @@ import {
   isBindableElement,
   isTextElement,
   getNormalizedDimensions,
+  getNonDeletedElements,
   isElementCompletelyInViewport,
   isElementInViewport,
   isInvisiblySmallElement,
@@ -368,6 +372,7 @@ import { defaultLang, getLanguage, languages, setLanguage, t } from "../i18n";
 
 import {
   calculateScrollCenter,
+  centerScrollOn,
   getElementsWithinSelection,
   getNormalizedZoom,
   getSelectedElements,
@@ -1301,6 +1306,7 @@ class App extends React.Component<AppProps, AppState> {
       hitElement &&
       isIframeLikeElement(hitElement) &&
       !isDesignAssistantEmbeddableVideoElement(hitElement) &&
+      !isQinghuiCanvasMdEmbeddableElementMatch(hitElement) &&
       (this.state.viewModeEnabled ||
         this.state.activeTool.type === "laser" ||
         this.isIframeLikeElementCenter(
@@ -1319,6 +1325,36 @@ class App extends React.Component<AppProps, AppState> {
       this.setState({ activeEmbeddable: null });
     }
     return false;
+  };
+
+  /** @returns true if canvas-md editor should consume the pointer down */
+  private focusCanvasMdEditorFromCanvasPointerDown = (
+    pointerDownState: PointerDownState,
+  ): boolean => {
+    const editingMdId = this.props.getEditingEmbeddableElementId?.();
+    if (!editingMdId || pointerDownState.resize.handleType) {
+      return false;
+    }
+
+    const hitElement = pointerDownState.hit.element;
+    if (
+      !hitElement ||
+      hitElement.id !== editingMdId ||
+      !isQinghuiCanvasMdEmbeddableElement(hitElement)
+    ) {
+      return false;
+    }
+
+    const textarea = this.excalidrawContainerRef.current?.querySelector(
+      `[data-element-id="${editingMdId}"] textarea.canvas-md-block__editor`,
+    ) as HTMLTextAreaElement | null;
+
+    if (!textarea) {
+      return false;
+    }
+
+    textarea.focus();
+    return true;
   };
 
   /** @returns true if iframe-like element click handled */
@@ -1369,12 +1405,17 @@ class App extends React.Component<AppProps, AppState> {
       viewportClickStart_scenePoint[1],
     );
 
+    if (hitElement && isDesignAssistantEmbeddableVideoElement(hitElement)) {
+      return false;
+    }
+
     const shouldActivate =
       hitElement &&
       this.lastPointerUpEvent.timeStamp - this.lastPointerDownEvent.timeStamp <=
         300 &&
       gesture.pointers.size < 2 &&
       isIframeLikeElement(hitElement) &&
+      !isQinghuiCanvasMdEmbeddableElementMatch(hitElement) &&
       (this.state.viewModeEnabled ||
         this.state.activeTool.type === "laser" ||
         this.isIframeLikeElementCenter(
@@ -1384,11 +1425,11 @@ class App extends React.Component<AppProps, AppState> {
           viewportClickEnd_scenePoint[1],
         ));
 
-    if (!shouldActivate) {
+    if (!shouldActivate || !hitElement) {
       return false;
     }
 
-    const iframeLikeElement = hitElement;
+    const iframeLikeElement = hitElement as ExcalidrawIframeLikeElement;
 
     if (
       this.state.activeEmbeddable?.element === iframeLikeElement &&
@@ -1525,8 +1566,23 @@ class App extends React.Component<AppProps, AppState> {
     this.scene.getNonDeletedElements().filter((element) => {
       if (isEmbeddableElement(element)) {
         iframeLikes.add(element.id);
+
+        if (
+          isQinghuiCanvasMdEmbeddableElementMatch(element) &&
+          element.link &&
+          isQinghuiCanvasMdEmbeddableLink(element.link)
+        ) {
+          updated = true;
+          this.scene.mutateElement(element, { link: null });
+        }
+
         if (!this.embedsValidationStatus.has(element.id)) {
           updated = true;
+
+          if (isQinghuiCanvasMdEmbeddableElementMatch(element)) {
+            this.updateEmbedValidationStatus(element, true);
+            return false;
+          }
 
           const designAssistantVideoSrc =
             getDesignAssistantEmbeddableVideoSrc(element);
@@ -1541,6 +1597,12 @@ class App extends React.Component<AppProps, AppState> {
               );
 
           this.updateEmbedValidationStatus(element, validated);
+        } else if (
+          isQinghuiCanvasMdEmbeddableElementMatch(element) &&
+          this.embedsValidationStatus.get(element.id) !== true
+        ) {
+          updated = true;
+          this.updateEmbedValidationStatus(element, true);
         }
       } else if (isIframeElement(element)) {
         iframeLikes.add(element.id);
@@ -1572,7 +1634,16 @@ class App extends React.Component<AppProps, AppState> {
           (isEmbeddableElement(el) &&
             this.embedsValidationStatus.get(el.id) === true) ||
           isIframeElement(el),
-      );
+      )
+      // 成视频须叠在 MD 等 HTML embeddable 之上；同类型内保持 scene 图元顺序（stable sort）
+      .sort((a, b) => {
+        const aIsVideo = isDesignAssistantEmbeddableVideoElement(a);
+        const bIsVideo = isDesignAssistantEmbeddableVideoElement(b);
+        if (aIsVideo === bIsVideo) {
+          return 0;
+        }
+        return aIsVideo ? 1 : -1;
+      });
 
     return (
       <>
@@ -1744,6 +1815,9 @@ class App extends React.Component<AppProps, AppState> {
           const isActive =
             this.state.activeEmbeddable?.element === el &&
             this.state.activeEmbeddable?.state === "active";
+          const isCanvasMdEditing =
+            isQinghuiCanvasMdEmbeddableElement(el) &&
+            this.props.getEditingEmbeddableElementId?.() === el.id;
           const isHovered =
             this.state.activeEmbeddable?.element === el &&
             this.state.activeEmbeddable?.state === "hover";
@@ -1769,6 +1843,7 @@ class App extends React.Component<AppProps, AppState> {
                 "is-selected": Boolean(this.state.selectedElementIds[el.id]),
                 "is-design-assistant-video":
                   isDesignAssistantEmbeddableVideoElement(el),
+                "is-qinghui-canvas-md": isQinghuiCanvasMdEmbeddableElement(el),
               })}
               style={{
                 transform: isVisible
@@ -1786,10 +1861,10 @@ class App extends React.Component<AppProps, AppState> {
                     ? DEFAULT_REDUCED_GLOBAL_ALPHA
                     : 1,
                 ),
-                ["--embeddable-radius" as string]: `${getCornerRadius(
-                  Math.min(el.width, el.height),
-                  el,
-                )}px`,
+                ["--embeddable-radius" as string]:
+                  isQinghuiCanvasMdEmbeddableElement(el)
+                    ? "0px"
+                    : `${getCornerRadius(Math.min(el.width, el.height), el)}px`,
               }}
             >
               <div
@@ -1814,13 +1889,15 @@ class App extends React.Component<AppProps, AppState> {
                   width: isVisible ? `${el.width}px` : 0,
                   height: isVisible ? `${el.height}px` : 0,
                   transform: isVisible ? `rotate(${el.angle}rad)` : "none",
-                  pointerEvents: isActive
-                    ? POINTER_EVENTS.enabled
-                    : POINTER_EVENTS.disabled,
+                  pointerEvents:
+                    isActive || isCanvasMdEditing
+                      ? POINTER_EVENTS.enabled
+                      : POINTER_EVENTS.disabled,
                 }}
               >
                 {isHovered &&
-                  !isDesignAssistantEmbeddableVideoElement(el) && (
+                  !isDesignAssistantEmbeddableVideoElement(el) &&
+                  !isQinghuiCanvasMdEmbeddableElement(el) && (
                     <div className="excalidraw__embeddable-hint">
                       {t("buttons.embeddableInteractionButton")}
                     </div>
@@ -1828,7 +1905,9 @@ class App extends React.Component<AppProps, AppState> {
                 <div
                   className="excalidraw__embeddable__outer"
                   style={{
-                    padding: `${el.strokeWidth}px`,
+                    padding: isQinghuiCanvasMdEmbeddableElement(el)
+                      ? 0
+                      : `${el.strokeWidth}px`,
                   }}
                 >
                   <div
@@ -2013,9 +2092,10 @@ class App extends React.Component<AppProps, AppState> {
               }
             }}
             style={{
-              background: isDarkTheme
-                ? applyDarkModeFilter(this.state.viewBackgroundColor)
-                : this.state.viewBackgroundColor,
+              background: applyDarkModeFilter(
+                this.state.viewBackgroundColor,
+                isDarkTheme,
+              ),
               zIndex: 2,
               border: "none",
               display: "block",
@@ -2245,7 +2325,10 @@ class App extends React.Component<AppProps, AppState> {
                           {selectedElements.length === 1 &&
                             this.state.openDialog?.name !==
                               "elementLinkSelector" &&
-                            this.state.showHyperlinkPopup && (
+                            this.state.showHyperlinkPopup &&
+                            !isQinghuiCanvasMdEmbeddableElementMatch(
+                              firstSelectedElement,
+                            ) && (
                               <Hyperlink
                                 key={firstSelectedElement.id}
                                 element={firstSelectedElement}
@@ -2369,6 +2452,8 @@ class App extends React.Component<AppProps, AppState> {
                               pendingFlowchartNodes:
                                 this.flowChartCreator.pendingNodes,
                               theme: this.state.theme,
+                              getImageElementCanvasFilter:
+                                this.props.getImageElementCanvasFilter,
                             }}
                           />
                           {newElementCanvasElement && (
@@ -2391,6 +2476,8 @@ class App extends React.Component<AppProps, AppState> {
                                   this.elementsPendingErasure,
                                 pendingFlowchartNodes: null,
                                 theme: this.state.theme,
+                                getImageElementCanvasFilter:
+                                  this.props.getImageElementCanvasFilter,
                               }}
                             />
                           )}
@@ -2497,6 +2584,8 @@ class App extends React.Component<AppProps, AppState> {
         name: this.getName(),
         viewBackgroundColor: this.state.viewBackgroundColor,
         exportingFrame: opts.exportingFrame,
+        getImageElementCanvasFilter: this.props.getImageElementCanvasFilter,
+        prepareBinaryFilesForExport: this.props.prepareBinaryFilesForExport,
       },
     )
       .catch(muteFSAbortError)
@@ -3431,7 +3520,11 @@ class App extends React.Component<AppProps, AppState> {
       this.setState({ exportWithDarkMode: shouldExportWithDarkMode });
     }
 
-    if (!this.state.showWelcomeScreen && !elements.length) {
+    if (
+      !this.state.showWelcomeScreen &&
+      !elements.length &&
+      this.props.UIOptions?.welcomeScreen !== false
+    ) {
       this.setState({ showWelcomeScreen: true });
     }
 
@@ -4441,6 +4534,21 @@ class App extends React.Component<AppProps, AppState> {
       zoom = appState.zoom;
       scrollX = appState.scrollX;
       scrollY = appState.scrollY;
+    } else if (opts?.canvasOffsets) {
+      const [x1, y1, x2, y2] = getCommonBounds(
+        getNonDeletedElements(targetElements),
+      );
+      const scroll = centerScrollOn({
+        scenePoint: { x: (x1 + x2) / 2, y: (y1 + y2) / 2 },
+        viewportDimensions: {
+          width: this.state.width,
+          height: this.state.height,
+        },
+        zoom: this.state.zoom,
+        offsets: opts.canvasOffsets,
+      });
+      scrollX = scroll.scrollX;
+      scrollY = scroll.scrollY;
     } else {
       // compute only the viewport location, without any zoom adjustment
       const scroll = calculateScrollCenter(targetElements, this.state);
@@ -5330,12 +5438,12 @@ class App extends React.Component<AppProps, AppState> {
         }
       }
 
-      if (
-        event[KEYS.CTRL_OR_CMD] &&
-        (event.key === KEYS.BACKSPACE || event.key === KEYS.DELETE)
-      ) {
-        this.updateEditorAtom(activeConfirmDialogAtom, "clearCanvas");
-      }
+      // if (
+      //   event[KEYS.CTRL_OR_CMD] &&
+      //   (event.key === KEYS.BACKSPACE || event.key === KEYS.DELETE)
+      // ) {
+      //   this.updateEditorAtom(activeConfirmDialogAtom, "clearCanvas");
+      // }
 
       // eye dropper
       // -----------------------------------------------------------------------
@@ -6022,6 +6130,29 @@ class App extends React.Component<AppProps, AppState> {
           }
         }
       }
+
+      // 画布 MD 由 HTML 层叠在 static 画布（图片等）之上，但 interactive 画布
+      // 仍按场景 z-index 命中；与同位置 canvas 图元重叠时应优先选中 MD。
+      const canvasMdHit = allHitElements.find((el) =>
+        isQinghuiCanvasMdEmbeddableElement(el),
+      );
+      if (canvasMdHit) {
+        const topElement = allHitElements[allHitElements.length - 1];
+        if (topElement !== canvasMdHit && !isIframeLikeElement(topElement)) {
+          if (
+            hitElementItself({
+              point: pointFrom(x, y),
+              element: canvasMdHit,
+              threshold: this.getElementHitThreshold(canvasMdHit) / 2,
+              elementsMap: this.scene.getNonDeletedElementsMap(),
+              frameNameBound: null,
+            })
+          ) {
+            return canvasMdHit;
+          }
+        }
+      }
+
       const elementWithHighestZIndex =
         allHitElements[allHitElements.length - 1];
 
@@ -6386,6 +6517,9 @@ class App extends React.Component<AppProps, AppState> {
   };
 
   private startImageCropping = (image: ExcalidrawImageElement) => {
+    if (this.props.isImageCropDisabled?.(image)) {
+      return;
+    }
     this.store.scheduleCapture();
     this.setState({
       croppingElementId: image.id,
@@ -6439,6 +6573,7 @@ class App extends React.Component<AppProps, AppState> {
   ) => {
     if (
       this.state.editingTextElement ||
+      this.props.getEditingEmbeddableElementId?.() ||
       !this.shouldHandleBrowserCanvasDoubleClick(event.type)
     ) {
       return;
@@ -6549,6 +6684,35 @@ class App extends React.Component<AppProps, AppState> {
       selectedElements.length === 1 &&
       isDesignAssistantEmbeddableVideoElement(selectedElements[0])
     ) {
+      if (this.state.activeEmbeddable) {
+        this.setState({ activeEmbeddable: null });
+      }
+      return;
+    }
+
+    const mdDoubleClickTarget = (() => {
+      const hitAtClick = this.getElementAtPosition(sceneX, sceneY);
+      if (hitAtClick && isQinghuiCanvasMdEmbeddableElement(hitAtClick)) {
+        return hitAtClick;
+      }
+      if (
+        selectedElements.length === 1 &&
+        isQinghuiCanvasMdEmbeddableElement(selectedElements[0])
+      ) {
+        return selectedElements[0];
+      }
+      return null;
+    })();
+
+    if (
+      mdDoubleClickTarget &&
+      this.props.onElementDoubleClick?.(mdDoubleClickTarget, this.state)
+    ) {
+      if (!this.state.selectedElementIds[mdDoubleClickTarget.id]) {
+        this.setState({
+          selectedElementIds: { [mdDoubleClickTarget.id]: true },
+        });
+      }
       return;
     }
 
@@ -6592,7 +6756,8 @@ class App extends React.Component<AppProps, AppState> {
 
       if (
         isIframeLikeElement(hitElement) &&
-        !isDesignAssistantEmbeddableVideoElement(hitElement)
+        !isDesignAssistantEmbeddableVideoElement(hitElement) &&
+        !isQinghuiCanvasMdEmbeddableElementMatch(hitElement)
       ) {
         this.setState({
           activeEmbeddable: { element: hitElement, state: "active" },
@@ -7955,6 +8120,10 @@ class App extends React.Component<AppProps, AppState> {
       return;
     }
 
+    if (this.focusCanvasMdEditorFromCanvasPointerDown(pointerDownState)) {
+      return;
+    }
+
     this.clearSelectionIfNotUsingSelection();
 
     if (this.handleSelectionOnPointerDown(event, pointerDownState)) {
@@ -8300,7 +8469,10 @@ class App extends React.Component<AppProps, AppState> {
     this.focusContainer();
 
     // preventing defualt while text editing messes with cursor/focus
-    if (!this.state.editingTextElement) {
+    if (
+      !this.state.editingTextElement &&
+      !this.props.getEditingEmbeddableElementId?.()
+    ) {
       // necessary to prevent browser from scrolling the page if excalidraw
       // not full-page #4489
       //
@@ -10043,6 +10215,7 @@ class App extends React.Component<AppProps, AppState> {
           selectedElements.length > 0 &&
           !pointerDownState.withCmdOrCtrl &&
           !this.state.editingTextElement &&
+          !this.props.getEditingEmbeddableElementId?.() &&
           this.state.activeEmbeddable?.state !== "active"
         ) {
           const dragOffset = {
@@ -10585,9 +10758,7 @@ class App extends React.Component<AppProps, AppState> {
                   : null,
               showHyperlinkPopup:
                 elementsWithinSelection.length === 1 &&
-                shouldAutoOpenHyperlinkPopupOnSelect(
-                  elementsWithinSelection[0],
-                )
+                shouldAutoOpenHyperlinkPopupOnSelect(elementsWithinSelection[0])
                   ? "info"
                   : false,
             };
@@ -12741,9 +12912,7 @@ class App extends React.Component<AppProps, AppState> {
         this.scene,
         shouldRotateWithDiscreteAngle(event),
         shouldResizeFromCenter(event),
-        selectedElements.some((element) =>
-          shouldLockResizeAspectRatio(element),
-        )
+        selectedElements.some((element) => shouldLockResizeAspectRatio(element))
           ? !shouldMaintainAspectRatio(event)
           : shouldMaintainAspectRatio(event),
         resizeX,
@@ -12879,6 +13048,13 @@ class App extends React.Component<AppProps, AppState> {
     (
       event: WheelEvent | React.WheelEvent<HTMLDivElement | HTMLCanvasElement>,
     ) => {
+      if (
+        event.target instanceof HTMLTextAreaElement &&
+        event.target.classList.contains("canvas-md-block__editor")
+      ) {
+        return;
+      }
+
       if (
         !(
           event.target instanceof HTMLCanvasElement ||

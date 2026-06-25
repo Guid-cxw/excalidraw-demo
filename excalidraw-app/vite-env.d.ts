@@ -11,8 +11,14 @@ interface ImportMetaEnv {
   // 业务 API v1 根路径（见 .env.* 与 excalidraw-app/api/v1.ts）
   VITE_APP_API_V1_BASE: string;
 
+  /** 站点根 URL（index.html 分享预览 og:image / canonical） */
+  VITE_APP_PUBLIC_ORIGIN: string;
+
   /** 设计助手成视频允许的外链 origin（逗号分隔，可选） */
   VITE_APP_DESIGN_ASSISTANT_VIDEO_ORIGINS?: string;
+
+  /** 绑定 API Key 接口 RSA 公钥（PEM，可选；默认使用内置公钥） */
+  VITE_APP_HB_BIND_API_KEY_RSA_PUBLIC_KEY?: string;
 
   VITE_APP_BACKEND_V2_GET_URL: string;
   VITE_APP_BACKEND_V2_POST_URL: string;

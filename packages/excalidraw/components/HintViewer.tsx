@@ -18,6 +18,8 @@ import { getShortcutKey } from "../shortcut";
 import { isEraserActive } from "../appState";
 import { isGridModeEnabled } from "../snapping";
 
+import { useAppProps } from "./App";
+
 import "./HintViewer.scss";
 
 import type { AppClassProperties, UIAppState } from "../types";
@@ -27,6 +29,10 @@ interface HintViewerProps {
   isMobile: boolean;
   editorInterface: EditorInterface;
   app: AppClassProperties;
+  getToolbarHint?: (
+    appState: UIAppState,
+    app: AppClassProperties,
+  ) => string | null | string[];
 }
 
 const getTaggedShortcutKey = (key: string | string[]) =>
@@ -39,6 +45,7 @@ const getHints = ({
   isMobile,
   editorInterface,
   app,
+  getToolbarHint,
 }: HintViewerProps): null | string | string[] => {
   const { activeTool, isResizing, isRotating, lastPointerDownWith } = appState;
   const multiMode = appState.multiElement !== null;
@@ -144,6 +151,13 @@ const getHints = ({
     });
   }
 
+  if (getToolbarHint) {
+    const customHint = getToolbarHint(appState, app);
+    if (customHint) {
+      return customHint;
+    }
+  }
+
   if (appState.croppingElementId) {
     return t("hints.leaveCropEditor", {
       shortcut_1: getTaggedShortcutKey("Enter"),
@@ -242,11 +256,13 @@ export const HintViewer = ({
   editorInterface,
   app,
 }: HintViewerProps) => {
+  const { getToolbarHint } = useAppProps();
   const hints = getHints({
     appState,
     isMobile,
     editorInterface,
     app,
+    getToolbarHint,
   });
 
   if (!hints) {

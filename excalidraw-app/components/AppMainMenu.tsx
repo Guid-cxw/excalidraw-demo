@@ -6,6 +6,8 @@ import {
 import { ImageIcon } from "@excalidraw/excalidraw/components/icons";
 import React from "react";
 
+import { redirectToHomeEntry } from "../lib/home-entry/homeEntryNav";
+
 // import {
 //   loginIcon,
 //   ExcalLogo,
@@ -15,6 +17,8 @@ import React from "react";
 // import { isDevEnv } from "@excalidraw/common";
 
 import type { Theme } from "@excalidraw/element/types";
+
+import { HomeNavIcon } from "./icons";
 
 // import { LanguageList } from "../app-language/LanguageList";
 // import { isExcalidrawPlusSignedUser } from "../app_constants";
@@ -42,15 +46,22 @@ export const AppMainMenu: React.FC<{
   isCollaborating: boolean;
   isCollabEnabled: boolean;
   theme: Theme | "system";
-  setTheme: (theme: Theme | "system") => void;
   refresh: () => void;
 }> = React.memo((props) => {
   return (
     <MainMenu>
+      <MainMenu.Item
+        icon={<HomeNavIcon size={16} />}
+        onSelect={() => redirectToHomeEntry()}
+        data-testid="app-home-entry"
+      >
+        返回首页
+      </MainMenu.Item>
+      <MainMenu.Separator />
       {/* <MainMenu.DefaultItems.LoadScene /> */}
       <AppMainMenuImportItem />
       <MainMenu.DefaultItems.SaveToActiveFile />
-      <MainMenu.DefaultItems.Export />
+      {/* <MainMenu.DefaultItems.Export /> */}
       <MainMenu.DefaultItems.SaveAsImage />
       {/* {props.isCollabEnabled && (
         <MainMenu.DefaultItems.LiveCollaborationTrigger
@@ -58,10 +69,10 @@ export const AppMainMenu: React.FC<{
           onSelect={() => props.onCollabDialogOpen()}
         />
       )} */}
-      <MainMenu.DefaultItems.CommandPalette className="highlighted" />
+      {/* <MainMenu.DefaultItems.CommandPalette className="highlighted" /> */}
       <MainMenu.DefaultItems.SearchMenu />
       <MainMenu.DefaultItems.Help />
-      <MainMenu.DefaultItems.ClearCanvas />
+      {/* <MainMenu.DefaultItems.ClearCanvas /> */}
       {/* <MainMenu.Separator />
       <MainMenu.ItemLink
         icon={ExcalLogo}
@@ -101,11 +112,7 @@ export const AppMainMenu: React.FC<{
       )} */}
       <MainMenu.Separator />
       <MainMenu.DefaultItems.Preferences />
-      <MainMenu.DefaultItems.ToggleTheme
-        allowSystemTheme
-        theme={props.theme}
-        onSelect={props.setTheme}
-      />
+      <MainMenu.DefaultItems.ToggleTheme allowSystemTheme theme={props.theme} />
       {/* <MainMenu.ItemCustom>
         <LanguageList style={{ width: "100%" }} />
       </MainMenu.ItemCustom> */}

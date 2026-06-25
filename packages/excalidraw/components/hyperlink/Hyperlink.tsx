@@ -28,7 +28,9 @@ import {
 
 import {
   getDesignAssistantEmbeddableVideoSrc,
+  getElementUserFacingLink,
   isEmbeddableElement,
+  isQinghuiCanvasMdEmbeddableElementMatch,
 } from "@excalidraw/element";
 
 import type { Scene } from "@excalidraw/element";
@@ -45,7 +47,9 @@ import { getTooltipDiv, updateTooltipPosition } from "../../components/Tooltip";
 import { t } from "../../i18n";
 
 import { useAppProps, useEditorInterface, useExcalidrawAppState } from "../App";
+
 import type { ToastVariant } from "../toastUtils";
+
 import { ToolButton } from "../ToolButton";
 import { FreedrawIcon, TrashIcon, elementLinkIcon } from "../icons";
 import { getSelectedElements } from "../../scene";
@@ -111,12 +115,16 @@ export const Hyperlink = ({
     status: boolean,
   ) => void;
 }) => {
+  if (isQinghuiCanvasMdEmbeddableElementMatch(element)) {
+    return null;
+  }
+
   const elementsMap = scene.getNonDeletedElementsMap();
   const appState = useExcalidrawAppState();
   const appProps = useAppProps();
   const editorInterface = useEditorInterface();
 
-  const linkVal = element.link || "";
+  const linkVal = getElementUserFacingLink(element) || "";
 
   const [inputVal, setInputVal] = useState(linkVal);
   const inputRef = useRef<HTMLInputElement>(null);

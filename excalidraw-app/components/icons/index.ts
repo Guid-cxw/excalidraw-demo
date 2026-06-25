@@ -1,0 +1,12 @@
+export * from "./canvasCreditsIcons";
+export * from "./canvasMdIcons";
+export * from "./canvasMediaIcons";
+export * from "./canvasVideoIcons";
+export * from "./commonIcons";
+export * from "./designAssistantCanvasImageIcons";
+export * from "./designAssistantCanvasVideoIcons";
+export * from "./designAssistantComposerIcons";
+export * from "./designAssistantDialogIcons";
+export * from "./designAssistantImageAdjustIcons";
+export * from "./homeEntryIcons";
+export type { IconProps } from "./types";

@@ -1,11 +1,10 @@
-import { isImageElement } from "@excalidraw/element";
-
 import { CaptureUpdateAction } from "@excalidraw/element";
 
 import type { ExcalidrawImageElement } from "@excalidraw/element/types";
 
 import { ToolButton } from "../components/ToolButton";
 import { cropIcon } from "../components/icons";
+import { isImageCropAllowed } from "../imageCrop";
 import { t } from "../i18n";
 
 import { register } from "./register";
@@ -23,6 +22,12 @@ export const actionToggleCropEditor = register({
       includeBoundTextElement: true,
     })[0] as ExcalidrawImageElement;
 
+    if (
+      !isImageCropAllowed(selectedElement, app.props.isImageCropDisabled)
+    ) {
+      return false;
+    }
+
     return {
       appState: {
         ...appState,
@@ -37,7 +42,10 @@ export const actionToggleCropEditor = register({
     if (
       !appState.croppingElementId &&
       selectedElements.length === 1 &&
-      isImageElement(selectedElements[0])
+      isImageCropAllowed(
+        selectedElements[0] as ExcalidrawImageElement,
+        app.props.isImageCropDisabled,
+      )
     ) {
       return true;
     }

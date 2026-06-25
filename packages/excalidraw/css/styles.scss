@@ -8,10 +8,28 @@
   --zIndex-wysiwyg: 3;
   --zIndex-canvasButtons: 3;
   /**
-   * 须高于挂到 body 的设计助手扩图预览（10038）等浮层，否则整块 `.layer-ui__wrapper`
-   * 无法与其竞争层叠（内部 `.App-top-bar` 的 z-index 无法突破本层）。
+   * 须高于挂到 body 的设计助手画布 Portal（见 design-assistant-canvas-* 变量），
+   * 否则整块 `.layer-ui__wrapper` 无法与其竞争层叠。
    */
   --zIndex-layerUI: 10042;
+  /**
+   * 设计助手画布旁 body Portal（须低于 --zIndex-layerUI，高于 --zIndex-svgLayer）。
+   * 顺序：调整预览 < 扩图预览 < 处理遮罩 ≤ labels/流程提示 < layerUI < 浮动面板。
+   */
+  /** 插在 static 与 interactive 画布之间（见 `design-assistant-image-adjust-overlays-host`） */
+  --zIndex-design-assistant-canvas-image-adjust-preview: var(--zIndex-canvas);
+  --zIndex-design-assistant-canvas-expand-preview: calc(
+    var(--zIndex-layerUI) - 4
+  );
+  --zIndex-design-assistant-canvas-processing-mask: calc(
+    var(--zIndex-layerUI) - 2
+  );
+  --zIndex-design-assistant-canvas-labels-chrome: calc(
+    var(--zIndex-layerUI) - 1
+  );
+  --zIndex-design-assistant-canvas-floating-panel: calc(
+    var(--zIndex-layerUI) + 4
+  );
   --zIndex-eyeDropperBackdrop: 10043;
   --zIndex-eyeDropperPreview: 10044;
   --zIndex-hyperlinkContainer: 10045;
@@ -158,15 +176,17 @@ body.excalidraw-cursor-resize * {
     }
 
     /*
-     * 设计助手成视频：始终 z-index 1（低于 interactive 画布），叠放顺序由场景元素顺序 /
-     * DOM 先后决定，以便「置于顶层 / 底层」等图层操作生效。勿对选中态单独抬高 z-index。
+     * 成视频始终 z-index 1：选中/未选中不切换，避免选中后掉到其它视频下面；
+     * 视频之间按 scene 图元顺序（DOM 序）；相对 MD 始终在上（见 renderEmbeddables 排序）；
+     * 仍低于 interactive 画布 (2)，缩放手柄可点。
      */
     &.is-design-assistant-video {
       z-index: 1;
+    }
 
-      &.is-selected {
-        z-index: 1;
-      }
+    /* MD 文本块：z-index 1（须高于 static 画布），HTML 层低于成视频 */
+    &.is-qinghui-canvas-md {
+      z-index: 1;
     }
   }
 

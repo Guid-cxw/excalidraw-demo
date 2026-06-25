@@ -1,0 +1,20 @@
+.composer-credit-cost {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+
+.composer-credit-cost__icon {
+  width: 10.5px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.composer-credit-cost__value {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  color: inherit;
+}

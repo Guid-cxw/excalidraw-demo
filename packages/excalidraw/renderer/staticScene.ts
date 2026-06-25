@@ -11,6 +11,7 @@ import {
   getDesignAssistantEmbeddableVideoSrc,
   isEmbeddableElement,
   isIframeLikeElement,
+  isQinghuiCanvasMdEmbeddableElement,
   isTextElement,
   shouldShowElementLinkHandle,
 } from "@excalidraw/element";
@@ -396,22 +397,26 @@ const _renderStaticScene = ({
     .forEach((element) => {
       try {
         const render = () => {
-          renderElement(
-            element,
-            elementsMap,
-            allElementsMap,
-            rc,
-            context,
-            renderConfig,
-            appState,
-          );
+          // MD 块仅由 HTML 层呈现，不在 canvas 上绘制 embeddable 手绘底图（避免与选区叠成双框）
+          if (!isQinghuiCanvasMdEmbeddableElement(element)) {
+            renderElement(
+              element,
+              elementsMap,
+              allElementsMap,
+              rc,
+              context,
+              renderConfig,
+              appState,
+            );
+          }
 
           if (
             isIframeLikeElement(element) &&
             (isExporting ||
               (isEmbeddableElement(element) &&
                 renderConfig.embedsValidationStatus.get(element.id) !== true &&
-                !getDesignAssistantEmbeddableVideoSrc(element))) &&
+                !getDesignAssistantEmbeddableVideoSrc(element) &&
+                !isQinghuiCanvasMdEmbeddableElement(element))) &&
             element.width &&
             element.height
           ) {

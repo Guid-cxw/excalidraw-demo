@@ -38,7 +38,12 @@ import "./ImageExportDialog.scss";
 
 import type { ActionManager } from "../actions/manager";
 
-import type { AppClassProperties, BinaryFiles, UIAppState } from "../types";
+import type {
+  AppClassProperties,
+  AppProps,
+  BinaryFiles,
+  UIAppState,
+} from "../types";
 
 export const ErrorCanvasPreview = () => {
   return (
@@ -53,28 +58,31 @@ export const ErrorCanvasPreview = () => {
 };
 
 type ImageExportModalProps = {
+  appState: Readonly<UIAppState>;
   appStateSnapshot: Readonly<UIAppState>;
-  elementsSnapshot: readonly NonDeletedExcalidrawElement[];
+  elements: readonly NonDeletedExcalidrawElement[];
   files: BinaryFiles;
   actionManager: ActionManager;
   onExportImage: AppClassProperties["onExportImage"];
+  getImageElementCanvasFilter?: AppProps["getImageElementCanvasFilter"];
+  prepareBinaryFilesForExport?: AppProps["prepareBinaryFilesForExport"];
   name: string;
   exportWithDarkMode: boolean;
 };
 
 const ImageExportModal = ({
+  appState,
   appStateSnapshot,
-  elementsSnapshot,
+  elements,
   files,
   actionManager,
   onExportImage,
+  getImageElementCanvasFilter,
+  prepareBinaryFilesForExport,
   name,
   exportWithDarkMode,
 }: ImageExportModalProps) => {
-  const hasSelection = isSomeElementSelected(
-    elementsSnapshot,
-    appStateSnapshot,
-  );
+  const hasSelection = isSomeElementSelected(elements, appState);
 
   const [projectName, setProjectName] = useState(name);
   const [exportSelectionOnly, setExportSelectionOnly] = useState(hasSelection);
@@ -106,8 +114,8 @@ const ImageExportModal = ({
   ]);
 
   const { exportedElements, exportingFrame } = prepareElementsForExport(
-    elementsSnapshot,
-    appStateSnapshot,
+    elements,
+    appState,
     exportSelectionOnly,
   );
 
@@ -141,6 +149,8 @@ const ImageExportModal = ({
       exportPadding: DEFAULT_EXPORT_PADDING,
       maxWidthOrHeight: Math.max(maxWidth, maxHeight),
       exportingFrame,
+      getImageElementCanvasFilter,
+      prepareBinaryFilesForExport,
     })
       .then(async (canvas) => {
         if (isStaleRequest()) {
@@ -178,7 +188,7 @@ const ImageExportModal = ({
       previewRenderRequestIdRef.current += 1;
     };
   }, [
-    appStateSnapshot,
+    appState,
     files,
     exportedElements,
     exportingFrame,
@@ -187,6 +197,8 @@ const ImageExportModal = ({
     exportWithDarkMode,
     exportScale,
     embedScene,
+    getImageElementCanvasFilter,
+    prepareBinaryFilesForExport,
   ]);
 
   return (
@@ -390,6 +402,8 @@ export const ImageExportDialog = ({
   files,
   actionManager,
   onExportImage,
+  getImageElementCanvasFilter,
+  prepareBinaryFilesForExport,
   onCloseRequest,
   name,
 }: {
@@ -398,26 +412,27 @@ export const ImageExportDialog = ({
   files: BinaryFiles;
   actionManager: ActionManager;
   onExportImage: AppClassProperties["onExportImage"];
+  getImageElementCanvasFilter?: AppProps["getImageElementCanvasFilter"];
+  prepareBinaryFilesForExport?: AppProps["prepareBinaryFilesForExport"];
   onCloseRequest: () => void;
   name: string;
 }) => {
-  // we need to take a snapshot so that the exported state can't be modified
-  // while the dialog is open
-  const [{ appStateSnapshot, elementsSnapshot }] = useState(() => {
-    return {
-      appStateSnapshot: cloneJSON(appState),
-      elementsSnapshot: cloneJSON(elements),
-    };
-  });
+  // 仅冻结对话框内的导出选项默认值；图元与选中态用实时场景，以包含图片调整等 customData
+  const [{ appStateSnapshot }] = useState(() => ({
+    appStateSnapshot: cloneJSON(appState),
+  }));
 
   return (
     <Dialog onCloseRequest={onCloseRequest} size="wide" title={false}>
       <ImageExportModal
-        elementsSnapshot={elementsSnapshot}
+        elements={elements}
+        appState={appState}
         appStateSnapshot={appStateSnapshot}
         files={files}
         actionManager={actionManager}
         onExportImage={onExportImage}
+        getImageElementCanvasFilter={getImageElementCanvasFilter}
+        prepareBinaryFilesForExport={prepareBinaryFilesForExport}
         name={name}
         exportWithDarkMode={appState.exportWithDarkMode}
       />

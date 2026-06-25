@@ -1,0 +1,239 @@
+.excalidraw.canvas-image-generator-composer-root,
+.canvas-image-generator-composer-root {
+  --home-bg: #ffffff;
+  --home-text: #1a1a1e;
+  --home-text-secondary: #8e8e93;
+  --home-composer-border: #ececef;
+  --home-radius-lg: 24px;
+  --home-radius-pill: 999px;
+  --home-shadow: 0 8px 32px rgba(0, 0, 0, 0.06);
+
+  width: 100%;
+  min-width: 100%;
+  box-sizing: border-box;
+  display: block;
+  pointer-events: auto;
+  user-select: text;
+  -webkit-user-select: text;
+
+  .home-entry-hero__composer-wrap {
+    position: relative;
+    width: 100%;
+
+    .home-entry-hero__composer {
+      --da-composer-border: #e5e5e5;
+      --da-tool-icon: #555555;
+      --da-tool-hover-bg: #f9f9f9;
+      --da-tool-active-color: #007aff;
+      --da-tool-active-border: #007aff;
+      --da-tool-active-bg: rgba(0, 122, 255, 0.08);
+      --da-tool-active-bg-hover: rgba(0, 122, 255, 0.12);
+
+      position: relative;
+      z-index: 1;
+      background: var(--home-bg);
+      border: 1px solid #d9d9d9;
+      border-radius: var(--home-radius-lg);
+      box-shadow: var(--home-shadow);
+      padding: 16px 18px 14px;
+      text-align: left;
+      box-sizing: border-box;
+      width: 100%;
+    }
+  }
+
+  .home-entry-hero__attachment-file-input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    border: 0;
+    white-space: nowrap;
+  }
+
+  .home-entry-hero__toolbar {
+    margin-top: 14px;
+  }
+
+  .home-entry-hero__icon-btn {
+    width: var(--home-hero-tool-size, 32px);
+    height: var(--home-hero-tool-size, 32px);
+    padding: 0;
+    border: 1px solid var(--da-composer-border);
+    border-radius: 50%;
+    background: #ffffff;
+    color: var(--da-tool-icon);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+
+    &:hover:not(:disabled):not([aria-disabled="true"]) {
+      background: var(--da-tool-hover-bg);
+    }
+
+    &:disabled,
+    &[aria-disabled="true"] {
+      opacity: 0.45;
+      cursor: not-allowed;
+    }
+
+    &[aria-disabled="true"]:hover {
+      background: #ffffff;
+    }
+  }
+
+  .canvas-image-generator-composer__attachment-tool.design-assistant__composer-tool {
+    position: relative;
+    display: flex;
+    align-items: center;
+    flex-shrink: 0;
+    padding: 0.25rem;
+    margin: -0.25rem;
+
+    .design-assistant__composer-tool-tip {
+      position: absolute;
+      left: 0;
+      right: auto;
+      bottom: calc(100% + 0.3375rem);
+      z-index: 6;
+      display: block;
+      min-width: max-content;
+      max-width: 14rem;
+      padding: 0.4375rem 0.75rem;
+      border-radius: 0.4375rem;
+      background: rgba(15, 23, 42, 0.94);
+      color: #f8fafc;
+      font-size: 0.75rem;
+      font-weight: 500;
+      line-height: 1.35;
+      letter-spacing: 0.04em;
+      text-align: left;
+      word-break: break-word;
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.2),
+        0 0 0 1px rgba(255, 255, 255, 0.06);
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+
+    &:hover .design-assistant__composer-tool-tip,
+    .home-entry-hero__icon-btn:focus-visible
+      ~ .design-assistant__composer-tool-tip {
+      opacity: 1;
+      visibility: visible;
+    }
+
+    &.design-assistant__composer-tool--chip-limit
+      .design-assistant__composer-tool-tip {
+      left: 50%;
+      right: auto;
+      transform: translateX(-50%);
+      text-align: center;
+      white-space: normal;
+    }
+  }
+
+  .home-entry-hero__input-shell {
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .design-assistant__editable--empty::before {
+    content: attr(data-placeholder);
+    position: absolute;
+    inset: 0 auto auto 0;
+    z-index: 0;
+    display: block;
+    width: 100%;
+    margin: 0;
+    padding: 0 0 var(--home-hero-composer-text-padding-block-end, 0.375rem);
+    box-sizing: border-box;
+    color: var(--home-hero-composer-placeholder-color, #b0b0b5);
+    pointer-events: none;
+    white-space: pre-wrap;
+    font: inherit;
+    font-size: inherit;
+    line-height: inherit;
+  }
+
+  .canvas-image-generator-composer__toolbar {
+    --home-hero-tool-size: 32px;
+    --home-hero-tool-icon: 17px;
+
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: nowrap;
+    min-width: 0;
+    width: 100%;
+
+    .canvas-image-generator-composer__toolbar-start,
+    .canvas-image-generator-composer__toolbar-end {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .canvas-image-generator-composer__toolbar-start {
+      flex-shrink: 0;
+    }
+
+    .canvas-image-generator-composer__toolbar-end {
+      flex: 1;
+      justify-content: flex-end;
+      flex-shrink: 1;
+    }
+
+    .home-entry-hero__generation-config {
+      flex-shrink: 0;
+    }
+
+    .home-entry-hero__generation-config,
+    .composer-gen-config__model-wrap {
+      .composer-gen-config__tool {
+        padding: 0;
+        margin: 0;
+      }
+
+      .composer-gen-config__tool-btn {
+        width: var(--home-hero-tool-size);
+        height: var(--home-hero-tool-size);
+        border-color: var(--da-composer-border);
+        color: var(--da-tool-icon);
+
+        &:hover:not(.composer-gen-config__tool-btn--active) {
+          background: var(--da-tool-hover-bg);
+        }
+
+        &--active {
+          border-color: var(--da-tool-active-border);
+          background: var(--da-tool-active-bg);
+          color: var(--da-tool-active-color);
+        }
+
+        &--active:hover {
+          background: var(--da-tool-active-bg-hover);
+        }
+
+        svg {
+          width: var(--home-hero-tool-icon);
+          height: var(--home-hero-tool-icon);
+        }
+      }
+    }
+
+    .home-entry-hero__icon-btn svg {
+      width: var(--home-hero-tool-icon);
+      height: var(--home-hero-tool-icon);
+    }
+  }
+}

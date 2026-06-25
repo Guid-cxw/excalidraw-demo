@@ -1,0 +1,305 @@
+/* 首页 Hero 输入区：与画布 design-assistant 输入框共用 DOM 类名，样式独立拷贝 */
+.home-entry-hero__input-shell {
+  --da-composer-border: #e5e5e5;
+  --da-composer-bg: #ffffff;
+  --da-tool-icon: #555555;
+  --da-tool-hover-bg: #f9f9f9;
+  --da-inline-chip-border: rgba(0, 0, 0, 0.2);
+  --da-inline-chip-bg: #ffffff;
+  --da-inline-chip-hover-bg: #f7f7f7;
+  --da-inline-chip-hover-border: rgba(0, 0, 0, 0.28);
+  --da-inline-chip-text: #1a1a1a;
+  --da-inline-thumb-bg: #ebebeb;
+  --da-inline-thumb-ring: rgba(0, 0, 0, 0.06);
+
+  position: relative;
+  border: none;
+  padding: 0.5rem 0.75rem 0.4375rem;
+  background: var(--da-composer-bg);
+  box-sizing: border-box;
+
+  &:has(.home-entry-hero__composer-field--with-skill) {
+    padding-top: 0;
+  }
+
+  --home-hero-composer-font-size: 0.9375rem;
+  --home-hero-composer-line-height: 1.55;
+  --home-hero-composer-placeholder-color: #b0b0b5;
+  --home-hero-composer-text-padding-block-end: 0.375rem;
+  --home-hero-skill-pill-min-height: 1.8rem;
+  --home-hero-skill-pill-gap: 0.625rem;
+  --home-hero-skill-pill-font-size: 0.9375rem;
+
+  .home-entry-hero__composer-field {
+    position: relative;
+    width: 100%;
+    min-height: 4.25rem;
+    max-height: 12rem;
+  }
+
+  .home-entry-hero__composer-field--with-skill {
+    .home-entry-hero__typewriter-placeholder {
+      top: calc(
+        var(--home-hero-skill-pill-min-height) + var(--home-hero-skill-pill-gap)
+      );
+    }
+  }
+
+  .home-entry-hero__typewriter-placeholder {
+    position: absolute;
+    inset: 0 auto auto 0;
+    z-index: 0;
+    display: block;
+    width: 100%;
+    margin: 0;
+    padding: 0 0 var(--home-hero-composer-text-padding-block-end);
+    box-sizing: border-box;
+    font: inherit;
+    font-size: var(--home-hero-composer-font-size);
+    font-weight: 400;
+    line-height: var(--home-hero-composer-line-height);
+    letter-spacing: inherit;
+    color: var(--home-hero-composer-placeholder-color);
+    pointer-events: none;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: left;
+  }
+
+  .home-entry-hero__skill-pill {
+    position: relative;
+    z-index: 2;
+    display: inline-flex;
+    align-items: center;
+    max-width: min(100%, 28rem);
+    min-height: var(--home-hero-skill-pill-min-height);
+    margin: 0 0 var(--home-hero-skill-pill-gap);
+    padding: 0.3125rem 0.875rem 0.3125rem 0.375rem;
+    box-sizing: border-box;
+    border: 1px solid rgba(0, 122, 255, 0.24);
+    border-radius: 999px;
+    background: rgba(0, 122, 255, 0.08);
+    color: #0f4f9f;
+    vertical-align: top;
+  }
+
+  .home-entry-hero__skill-pill-remove {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 1.375rem;
+    height: 1.375rem;
+    margin: 0 0.375rem 0 0;
+    padding: 0;
+    border: none;
+    border-radius: 999px;
+    background: rgba(0, 122, 255, 0.14);
+    color: #005fcc;
+    font-family: inherit;
+    font-size: 0.8125rem;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .home-entry-hero__skill-pill-remove:hover {
+    background: rgba(0, 122, 255, 0.22);
+    color: #005bd3;
+  }
+
+  .home-entry-hero__skill-pill-label {
+    min-width: 0;
+    overflow: hidden;
+    color: #0f4f9f;
+    font-size: var(--home-hero-skill-pill-font-size);
+    font-weight: 700;
+    line-height: 1.25;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .design-assistant__editable {
+    position: relative;
+    z-index: 1;
+    display: block;
+    width: 100%;
+    min-height: 4.25rem;
+    max-height: 12rem;
+    margin: 0;
+    padding: 0 0 var(--home-hero-composer-text-padding-block-end);
+    box-sizing: border-box;
+    border: none;
+    outline: none;
+    font: inherit;
+    font-size: var(--home-hero-composer-font-size);
+    font-weight: 400;
+    line-height: var(--home-hero-composer-line-height);
+    letter-spacing: inherit;
+    color: #333333;
+    background: transparent;
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    overflow-y: auto;
+    cursor: text;
+
+    &:focus {
+      outline: none;
+    }
+
+    .design-assistant__composer-caret-tail {
+      display: inline;
+      font: inherit;
+      font-size: inherit;
+      line-height: inherit;
+      vertical-align: middle;
+      white-space: pre-wrap;
+    }
+
+    .design-assistant__inline-image-chip {
+      box-sizing: border-box;
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      justify-content: flex-start;
+      width: 114px;
+      height: 24px;
+      margin: 0 0.125rem;
+      padding-left: 0.25rem;
+      padding-right: 0.25rem;
+      vertical-align: middle;
+      border: 1px solid var(--da-inline-chip-border);
+      border-radius: 0.5rem;
+      background: var(--da-inline-chip-bg);
+      font-size: 0.76rem;
+      font-weight: 500;
+      line-height: 1.2;
+      letter-spacing: -0.01em;
+      user-select: none;
+      overflow: hidden;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    .design-assistant__inline-image-chip:not(.design-assistant__inline-image-chip--loading) {
+      cursor: pointer;
+
+      &:hover {
+        background: var(--da-inline-chip-hover-bg);
+        border-color: var(--da-inline-chip-hover-border);
+      }
+    }
+
+    .design-assistant__inline-image-chip__thumb-wrap {
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 1rem;
+      height: 1rem;
+      border-radius: 0.25rem;
+      margin-right: 0.25rem;
+      overflow: hidden;
+      background: var(--da-inline-thumb-bg);
+      box-shadow: inset 0 0 0 1px var(--da-inline-thumb-ring);
+    }
+
+    .design-assistant__inline-image-chip__thumb {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border-radius: 0.25rem;
+      object-fit: cover;
+    }
+
+    .design-assistant__inline-image-chip__video-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      height: 100%;
+      border-radius: 0.25rem;
+      background: #111827;
+      color: #ffffff;
+      font-size: 0.625rem;
+      line-height: 1;
+    }
+
+    .design-assistant__inline-image-chip__name {
+      flex: 1 1 0;
+      min-width: 0;
+      align-self: center;
+      height: 100%;
+      line-height: 1.8;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      color: var(--da-inline-chip-text);
+    }
+
+    .design-assistant__inline-image-chip__clear {
+      position: absolute;
+      right: 0.125rem;
+      top: 50%;
+      z-index: 1;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      width: 1rem;
+      height: 1rem;
+      padding: 0;
+      border: none;
+      border-radius: 999px;
+      background: rgba(26, 26, 30, 0.72);
+      color: #ffffff;
+      font-family: inherit;
+      font-size: 0.6875rem;
+      font-weight: 700;
+      line-height: 1;
+      cursor: pointer;
+      transform: translateY(-50%);
+      pointer-events: auto;
+    }
+
+    .design-assistant__inline-image-chip__clear:hover {
+      background: rgba(26, 26, 30, 0.9);
+    }
+
+    .design-assistant__inline-image-chip:not(
+        .design-assistant__inline-image-chip--ghost
+      ):hover
+      .design-assistant__inline-image-chip__clear,
+    .design-assistant__inline-image-chip:not(
+        .design-assistant__inline-image-chip--ghost
+      ):focus-within
+      .design-assistant__inline-image-chip__clear {
+      display: inline-flex;
+    }
+
+    .design-assistant__inline-image-chip--loading {
+      cursor: default;
+    }
+
+    .design-assistant__inline-image-chip__spinner {
+      flex-shrink: 0;
+      width: 0.75rem;
+      height: 0.75rem;
+      border: 2px solid rgba(0, 0, 0, 0.1);
+      border-top-color: rgba(0, 122, 255, 0.85);
+      border-radius: 50%;
+      animation: home-entry-composer-inline-spin 0.65s linear infinite;
+    }
+
+    .design-assistant__inline-image-chip__thumb-wrap
+      .design-assistant__inline-image-chip__spinner {
+      margin: 0;
+    }
+  }
+
+  @keyframes home-entry-composer-inline-spin {
+    to {
+      transform: rotate(360deg);
+    }
+  }
+}

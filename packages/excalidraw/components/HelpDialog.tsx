@@ -4,17 +4,56 @@ import { isDarwin, isFirefox, isWindows } from "@excalidraw/common";
 
 import { KEYS } from "@excalidraw/common";
 
+import { actionToggleTheme } from "../actions";
 import { getShortcutFromShortcutName } from "../actions/shortcuts";
 import { probablySupportsClipboardBlob } from "../clipboard";
 import { t } from "../i18n";
 import { getShortcutKey } from "../shortcut";
 
+import { useApp, useAppProps, useExcalidrawActionManager } from "./App";
 import { Dialog } from "./Dialog";
 import { ExternalLinkIcon, GithubIcon, youtubeIcon } from "./icons";
+import { getToolbarTools } from "./shapes";
 
 import "./HelpDialog.scss";
 
 import type { JSX } from "react";
+import type { AppProps } from "../types";
+
+function isHelpDialogToolbarShortcutVisible(
+  entry: { value: string; toolbar?: boolean },
+  UIOptions: AppProps["UIOptions"],
+): boolean {
+  if (entry.toolbar === false) {
+    return false;
+  }
+  if (
+    UIOptions.tools?.[
+      entry.value as keyof NonNullable<AppProps["UIOptions"]["tools"]>
+    ] === false
+  ) {
+    return false;
+  }
+  return true;
+}
+
+function getToolbarShapeShortcutKeys(entry: {
+  key: string | readonly string[] | null;
+  numericKey: string | null;
+}): string[] {
+  const shortcuts: string[] = [];
+  if (entry.key != null) {
+    if (typeof entry.key === "string") {
+      shortcuts.push(entry.key);
+    } else if (entry.key.length > 0) {
+      shortcuts.push(entry.key[0]!);
+    }
+  }
+  if (entry.numericKey != null) {
+    shortcuts.push(entry.numericKey);
+  }
+  return shortcuts;
+}
 
 const Header = () => (
   <div className="HelpDialog__header">
@@ -124,6 +163,9 @@ const ShortcutKey = (props: { children: React.ReactNode }) => (
 );
 
 export const HelpDialog = ({ onClose }: { onClose?: () => void }) => {
+  const actionManager = useExcalidrawActionManager();
+  const app = useApp();
+  const { UIOptions } = useAppProps();
   const handleClose = React.useCallback(() => {
     if (onClose) {
       onClose();
@@ -143,46 +185,18 @@ export const HelpDialog = ({ onClose }: { onClose?: () => void }) => {
             className="HelpDialog__island--tools"
             caption={t("helpDialog.tools")}
           >
-            <Shortcut label={t("toolBar.hand")} shortcuts={[KEYS.H]} />
-            <Shortcut
-              label={t("toolBar.selection")}
-              shortcuts={[KEYS.V, KEYS["1"]]}
-            />
-            <Shortcut
-              label={t("toolBar.rectangle")}
-              shortcuts={[KEYS.R, KEYS["2"]]}
-            />
-            <Shortcut
-              label={t("toolBar.diamond")}
-              shortcuts={[KEYS.D, KEYS["3"]]}
-            />
-            <Shortcut
-              label={t("toolBar.ellipse")}
-              shortcuts={[KEYS.O, KEYS["4"]]}
-            />
-            <Shortcut
-              label={t("toolBar.arrow")}
-              shortcuts={[KEYS.A, KEYS["5"]]}
-            />
-            <Shortcut
-              label={t("toolBar.line")}
-              shortcuts={[KEYS.L, KEYS["6"]]}
-            />
-            <Shortcut
-              label={t("toolBar.freedraw")}
-              shortcuts={[KEYS.P, KEYS["7"]]}
-            />
-            <Shortcut
-              label={t("toolBar.text")}
-              shortcuts={[KEYS.T, KEYS["8"]]}
-            />
-            <Shortcut label={t("toolBar.image")} shortcuts={[KEYS["9"]]} />
-            <Shortcut
-              label={t("toolBar.eraser")}
-              shortcuts={[KEYS.E, KEYS["0"]]}
-            />
+            {getToolbarTools(app)
+              .filter((entry) =>
+                isHelpDialogToolbarShortcutVisible(entry, UIOptions),
+              )
+              .map((entry) => (
+                <Shortcut
+                  key={entry.value}
+                  label={t(`toolBar.${entry.value}`)}
+                  shortcuts={getToolbarShapeShortcutKeys(entry)}
+                />
+              ))}
             <Shortcut label={t("toolBar.frame")} shortcuts={[KEYS.F]} />
-            <Shortcut label={t("toolBar.laser")} shortcuts={[KEYS.K]} />
             <Shortcut
               label={t("labels.eyeDropper")}
               shortcuts={[KEYS.I, "Shift+S", "Shift+G"]}
@@ -302,10 +316,12 @@ export const HelpDialog = ({ onClose }: { onClose?: () => void }) => {
               label={t("labels.viewMode")}
               shortcuts={[getShortcutKey("Alt+R")]}
             />
-            <Shortcut
-              label={t("labels.toggleTheme")}
-              shortcuts={[getShortcutKey("Alt+Shift+D")]}
-            />
+            {actionManager.isActionEnabled(actionToggleTheme) && (
+              <Shortcut
+                label={t("labels.toggleTheme")}
+                shortcuts={[getShortcutKey("Alt+Shift+D")]}
+              />
+            )}
             <Shortcut
               label={t("stats.fullTitle")}
               shortcuts={[getShortcutKey("Alt+/")]}
@@ -314,7 +330,8 @@ export const HelpDialog = ({ onClose }: { onClose?: () => void }) => {
               label={t("search.title")}
               shortcuts={[getShortcutFromShortcutName("searchMenu")]}
             />
-            <Shortcut
+            {/* 与 CommandPalette.tsx 一致：隐藏命令面板快捷键（Cmd+/、Cmd+Shift+P） */}
+            {/* <Shortcut
               label={t("commandPalette.title")}
               shortcuts={
                 isFirefox
@@ -324,7 +341,7 @@ export const HelpDialog = ({ onClose }: { onClose?: () => void }) => {
                       getShortcutFromShortcutName("commandPalette", 1),
                     ]
               }
-            />
+            /> */}
           </ShortcutIsland>
           <ShortcutIsland
             className="HelpDialog__island--editor"
@@ -348,10 +365,10 @@ export const HelpDialog = ({ onClose }: { onClose?: () => void }) => {
               ]}
               isOr={true}
             />
-            <Shortcut
+            {/* <Shortcut
               label={t("buttons.clearReset")}
               shortcuts={[getShortcutKey("CtrlOrCmd+Delete")]}
-            />
+            /> */}
             <Shortcut
               label={t("labels.delete")}
               shortcuts={[getShortcutKey("Delete")]}

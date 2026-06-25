@@ -80,7 +80,11 @@ const cssInvert = (
   return { r: invertedR, g: invertedG, b: invertedB };
 };
 
-export const applyDarkModeFilter = (color: string): string => {
+export const applyDarkModeFilter = (color: string, enable = true): string => {
+  if (!enable) {
+    return color;
+  }
+
   const cached = DARK_MODE_COLORS_CACHE?.get(color);
   if (cached) {
     return cached;
@@ -199,10 +203,11 @@ export const DEFAULT_ELEMENT_BACKGROUND_PICKS = [
 ] as ColorTuple;
 
 // ORDER matters for positioning in quick picker
+export const DEFAULT_CANVAS_BACKGROUND_COLOR = COLOR_PALETTE.gray[0];
+
 export const DEFAULT_CANVAS_BACKGROUND_PICKS = [
+  DEFAULT_CANVAS_BACKGROUND_COLOR,
   COLOR_PALETTE.white,
-  // radix slate2
-  "#f8f9fa",
   // radix blue2
   "#f5faff",
   // radix yellow2

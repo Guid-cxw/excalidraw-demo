@@ -11,6 +11,7 @@ import "./ToolIcon.scss";
 
 import Spinner from "./Spinner";
 import { useExcalidrawContainer } from "./App";
+import { dismissInstantTooltip, instantTooltipPointerHandlers, useInstantTooltipAnchorCleanup, type TooltipPosition } from "./Tooltip";
 
 import type { CSSProperties } from "react";
 
@@ -23,6 +24,10 @@ type ToolButtonBaseProps = {
   "data-testid"?: string;
   label?: string;
   title?: string;
+  /** 为 false 时不显示 hover 提示（如已有 HoverCard 弹层的触发按钮） */
+  showTooltip?: boolean;
+  /** 默认在触发元素下方；flyout 内纵向排列时可设为 right */
+  tooltipPosition?: TooltipPosition;
   name?: string;
   id?: string;
   size?: ToolButtonSize;
@@ -71,8 +76,10 @@ export const ToolButton = React.forwardRef(
     ref,
   ) => {
     const { id: excalId } = useExcalidrawContainer();
-    const innerRef = React.useRef(null);
-    React.useImperativeHandle(ref, () => innerRef.current);
+    const buttonRef = React.useRef<HTMLButtonElement>(null);
+    const inputRef = React.useRef<HTMLInputElement>(null);
+    const labelRef = React.useRef<HTMLLabelElement>(null);
+    React.useImperativeHandle(ref, () => buttonRef.current ?? inputRef.current);
     const sizeCn = `ToolIcon_size_${size}`;
 
     const [isLoading, setIsLoading] = useState(false);
@@ -107,6 +114,15 @@ export const ToolButton = React.forwardRef(
       };
     }, []);
 
+    useInstantTooltipAnchorCleanup(labelRef);
+    useInstantTooltipAnchorCleanup(buttonRef);
+
+    const tooltipHandlers =
+      props.showTooltip === false
+        ? { onPointerEnter: dismissInstantTooltip }
+        : instantTooltipPointerHandlers(props.title, {
+            position: props.tooltipPosition,
+          });
     const lastPointerTypeRef = useRef<PointerType | null>(null);
 
     if (
@@ -135,12 +151,12 @@ export const ToolButton = React.forwardRef(
           style={props.style}
           data-testid={props["data-testid"]}
           hidden={props.hidden}
-          title={props.title}
           aria-label={props["aria-label"]}
           type={type}
           onClick={onClick}
-          ref={innerRef}
+          ref={buttonRef}
           disabled={isLoading || props.isLoading || !!props.disabled}
+          {...tooltipHandlers}
         >
           {(props.icon || props.label) && (
             <div
@@ -169,8 +185,8 @@ export const ToolButton = React.forwardRef(
 
     return (
       <label
+        ref={labelRef}
         className={clsx("ToolIcon", className)}
-        title={props.title}
         onPointerDown={(event) => {
           lastPointerTypeRef.current = event.pointerType || null;
           props.onPointerDown?.({ pointerType: event.pointerType || null });
@@ -180,6 +196,7 @@ export const ToolButton = React.forwardRef(
             lastPointerTypeRef.current = null;
           });
         }}
+        {...tooltipHandlers}
       >
         <input
           className={`ToolIcon_type_radio ${sizeCn}`}
@@ -193,7 +210,7 @@ export const ToolButton = React.forwardRef(
             props.onChange?.({ pointerType: lastPointerTypeRef.current });
           }}
           checked={props.checked}
-          ref={innerRef}
+          ref={inputRef}
         />
         <div className="ToolIcon__icon">
           {props.icon}

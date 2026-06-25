@@ -15,7 +15,7 @@ export function inferToastVariant(message: string): ToastVariant {
   if (/成功|已保存|已复制|完成|saved|copied|added/i.test(message)) {
     return "success";
   }
-  return "success";
+  return "info";
 }
 
 export function toastMessageToText(message: unknown): string {

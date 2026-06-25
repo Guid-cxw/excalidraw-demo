@@ -1,4 +1,7 @@
-import { isEmbeddableElement } from "@excalidraw/element";
+import {
+  isEmbeddableElement,
+  isQinghuiCanvasMdEmbeddableElementMatch,
+} from "@excalidraw/element";
 
 import { KEYS } from "@excalidraw/common";
 
@@ -36,7 +39,10 @@ export const actionLink = register({
   keyTest: (event) => event[KEYS.CTRL_OR_CMD] && event.key === KEYS.K,
   predicate: (elements, appState) => {
     const selectedElements = getSelectedElements(elements, appState);
-    return selectedElements.length === 1;
+    return (
+      selectedElements.length === 1 &&
+      !isQinghuiCanvasMdEmbeddableElementMatch(selectedElements[0])
+    );
   },
   PanelComponent: ({ elements, appState, updateData }) => {
     const selectedElements = getSelectedElements(elements, appState);
@@ -52,7 +58,9 @@ export const actionLink = register({
             : t("labels.link.label")
         } - ${getShortcutKey("CtrlOrCmd+K")}`}
         onClick={() => updateData(null)}
-        selected={selectedElements.length === 1 && !!selectedElements[0].link}
+        selected={
+          selectedElements.length === 1 && !!selectedElements[0].link
+        }
       />
     );
   },

@@ -1,5 +1,37 @@
 @import "../packages/excalidraw/css/variables.module.scss";
 
+.excalidraw-app {
+  --design-assistant-panel-inset: 0px;
+  --design-assistant-toolbar-offset: 0px;
+  --design-assistant-toolbar-slide-duration: 0.28s;
+
+  &.design-assistant-panel-slide-active .excalidraw .App-toolbar-container {
+    transition: transform var(--design-assistant-toolbar-slide-duration) linear;
+  }
+
+  &.design-assistant-panel-expanded {
+    --design-assistant-toolbar-offset: calc(
+      var(--design-assistant-panel-inset) / -2
+    );
+
+    .excalidraw .App-toolbar-container {
+      transform: translateX(var(--design-assistant-toolbar-offset));
+    }
+  }
+
+  &.design-assistant-panel-animations-disabled
+    .excalidraw
+    .App-toolbar-container {
+    transition: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .excalidraw .App-toolbar-container {
+      transition: none;
+    }
+  }
+}
+
 .excalidraw {
   --color-primary-contrast-offset: #625ee0; // to offset Chubb illusion
 

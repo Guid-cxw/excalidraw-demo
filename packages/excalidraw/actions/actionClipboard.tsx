@@ -149,6 +149,8 @@ export const actionCopyAsSvg = register({
           ...appState,
           exportingFrame,
           name: app.getName(),
+          getImageElementCanvasFilter: app.props.getImageElementCanvasFilter,
+          prepareBinaryFilesForExport: app.props.prepareBinaryFilesForExport,
         },
       );
 
@@ -217,6 +219,8 @@ export const actionCopyAsPng = register({
         ...appState,
         exportingFrame,
         name: app.getName(),
+        getImageElementCanvasFilter: app.props.getImageElementCanvasFilter,
+        prepareBinaryFilesForExport: app.props.prepareBinaryFilesForExport,
       });
       return {
         appState: {

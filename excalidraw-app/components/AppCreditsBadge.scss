@@ -1,0 +1,116 @@
+.app-credits-badge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  --app-credits-content-size: 16px;
+  --app-credits-star-size: 16px;
+  --app-credits-icon-size: 22px;
+  --app-credits-fg: #3a3a42;
+  --app-credits-bg: #fff;
+  --app-credits-border: rgba(0, 0, 0, 0.06);
+  --app-credits-shadow: 0 1px 2px rgba(0, 0, 0, 0.04),
+    0 4px 14px rgba(0, 0, 0, 0.06);
+  min-height: calc(var(--app-credits-icon-size) + 1rem);
+  padding: 0.5rem 0.625rem;
+  gap: 0.75rem;
+  border: 1px solid var(--app-credits-border);
+  border-radius: 12px;
+  background: var(--app-credits-bg);
+  color: var(--app-credits-fg);
+  box-shadow: var(--app-credits-shadow);
+  flex-shrink: 0;
+  pointer-events: auto;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "PingFang SC",
+    "Microsoft YaHei", sans-serif;
+  font-size: var(--app-credits-content-size);
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0.01em;
+  -webkit-font-smoothing: antialiased;
+  overflow: visible;
+}
+
+.app-credits-badge--placeholder {
+  visibility: hidden;
+  pointer-events: none;
+  box-shadow: none;
+}
+
+.app-credits-badge--avatar-only {
+  gap: 0;
+  padding-inline: 0.5rem;
+}
+
+.app-credits-badge__star,
+.app-credits-badge__avatar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.app-credits-badge__star {
+  width: var(--app-credits-star-size);
+  height: var(--app-credits-star-size);
+  color: var(--app-credits-fg);
+}
+
+.app-credits-badge__avatar {
+  width: var(--app-credits-icon-size);
+  height: var(--app-credits-icon-size);
+}
+
+.app-credits-badge__star svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.app-credits-badge__avatar-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+.app-credits-badge__value {
+  flex-shrink: 0;
+}
+
+.app-credits-badge__user-anchor {
+  flex-shrink: 0;
+}
+
+.app-credits-badge__avatar-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  color: inherit;
+  line-height: 0;
+  border-radius: 50%;
+  transition: opacity 0.12s;
+
+  &:hover {
+    opacity: 0.82;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--color-primary, #6965db);
+    outline-offset: 2px;
+  }
+}
+
+.excalidraw.theme--dark .app-credits-badge {
+  --app-credits-fg: #e8e8ed;
+  --app-credits-bg: #2d2d33;
+  --app-credits-border: rgba(255, 255, 255, 0.08);
+  --app-credits-shadow: 0 1px 2px rgba(0, 0, 0, 0.28),
+    0 4px 14px rgba(0, 0, 0, 0.38);
+}
