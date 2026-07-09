@@ -1,5 +1,4 @@
 import { useExcalidrawAPI } from "@excalidraw/excalidraw/index";
-import clsx from "clsx";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import {
@@ -19,10 +18,9 @@ import { showAppToast } from "../lib/app/appToast";
 import "./AppCanvasProjectTitle.scss";
 
 export const AppCanvasProjectTitle: React.FC<{
-  isMobile: boolean;
   /** 首屏 hydrate 完成后为 true，避免过早读取 Excalidraw 占位名 */
   sceneReady?: boolean;
-}> = ({ isMobile, sceneReady = true }) => {
+}> = ({ sceneReady = true }) => {
   const excalidrawAPI = useExcalidrawAPI();
   const [projectId, setProjectId] = useState(() => resolveHbProjectIdForApi());
   const [title, setTitle] = useState(DEFAULT_PROJECT_DISPLAY_TITLE);
@@ -175,11 +173,7 @@ export const AppCanvasProjectTitle: React.FC<{
   }
 
   return (
-    <div
-      className={clsx("app-canvas-project-title", {
-        "app-canvas-project-title--mobile": isMobile,
-      })}
-    >
+    <div className="app-canvas-project-title">
       {editing ? (
         <input
           ref={inputRef}

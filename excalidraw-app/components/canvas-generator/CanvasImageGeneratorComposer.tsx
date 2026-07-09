@@ -10,20 +10,27 @@ import React, {
 
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
-import type { ChatPanelGenerationOptions } from "../../api/v1";
 import { uploadSimpleImage } from "../../api/v1";
 import { LocalData } from "../../data/LocalData";
 import {
   activeGenerationSize,
+  normalizeGenerationOptionsForActiveModel,
   patchGenerationSizeForMediaType,
   resolveGenerationSizes,
+  resolveResolutionForMediaType,
+  useChatAspectRatioOptionsForMediaType,
+  useChatDurationOptionsForMediaType,
+  useChatResolutionOptionsForMediaType,
+  useChatSkillsForMediaType,
   type ModelPreferenceTab,
 } from "../../lib/app/hbTemplateDictionaries";
 import {
   ComposerCreditCostBadge,
   ComposerGenerationConfigControls,
+  ComposerTextLengthCounter,
   ComposerModelPicker,
   dismissComposerToolbarPopoversUnlessInterior,
+  useComposerDraftSyncControls,
   useComposerSendCreditCost,
   type ComposerToolbarPopoverCloseRefs,
 } from "../composer";
@@ -35,16 +42,13 @@ import {
   buildQuestionPlainTextFromSegments,
   CANVAS_GENERATOR_COMPOSER_PLACEHOLDER,
   filterComposerSegmentsForAttachmentRules,
-  getComposerDraftText,
   getDefaultGenerationOptionsFromDict,
   hasComposerSegmentsContent,
   isAllowedAttachmentFile,
   isAppUserLoggedIn,
   isCanvasGeneratorPlaceholderElement,
-  isComposerTextEmpty,
   modelPreferenceSkillFromGenerationOptions,
   normalizeAttachmentFileExts,
-  normalizeComposerTextWhenEmpty,
   buildCanvasGeneratorComposerDraftPayload,
   persistCanvasGeneratorComposerDraft,
   readCanvasGeneratorComposerDraft,
@@ -57,28 +61,38 @@ import {
   resizeCanvasGeneratorElement,
   resolveSkillModelForMediaType,
   sendCanvasImageGenerator,
-  shouldShowComposerPlaceholder,
   showAppToast,
   snapshotComposerSegments,
   composerAttachmentImagePairFromDom,
+  composerUserQuoteMdFromDom,
   attachInlineImageChipClearButton,
+  attachInlineMdChipClearButton,
   wireComposerInlineImageChipRemoveControls,
   buildReadyInlineImageChipEl,
   canInsertComposerInlineImageChip,
-  countComposerInlineImageChips,
   detachInlineImageChipClearButton,
+  detachInlineMdChipClearButton,
   detachInlineImageChipHoverPreview,
   focusCaretAfterRemovingComposerChip,
   insertComposerAttachmentChip,
-  normalizeComposerChipsBeforeText,
+  insertComposerSegmentsAtSavedRange,
   insertComposerSegmentsIntoEmptyComposer,
   listComposerInlineImageChips,
+  listComposerInlineMdChips,
+  inferAttachmentMediaTypeFromFile,
+  parseComposerSegmentsFromClipboardData,
   resetComposerWithCaretTail,
   truncateFileName,
+  userMessageSegmentsToPlainCopyText,
+  truncateTextToComposerRemainingCapacity,
 } from "../../lib";
 
 import "../../pages/home-entry/homeEntryComposer.scss";
+
 import "./CanvasImageGeneratorComposer.scss";
+
+import type { ChatPanelGenerationOptions } from "../../api/v1";
+import type { ChatStreamNewUserQuoteMdItem } from "../../api/v1";
 
 type CanvasImageGeneratorComposerProps = {
   excalidrawAPI: ExcalidrawImperativeAPI;
@@ -106,19 +120,50 @@ function readInitialGenerationOptions(
   const model =
     mark?.canvasGeneratorComposerModel?.trim() ||
     resolveSkillModelForMediaType(mediaKind, defaults.model);
-  const time = mark?.canvasGeneratorComposerTime ?? defaults.time;
   const type = mediaKind;
-  return {
+  return normalizeGenerationOptionsForActiveModel({
     ...defaults,
     type,
     model,
-    ...resolveGenerationSizes(defaults, mediaKind, mark?.canvasGeneratorSize),
-    resolution: resolveCanvasGeneratorPlaceholderResolution(type, {
-      resolution:
-        mark?.canvasGeneratorResolution || defaults.resolution || "2K",
-    }),
-    time,
-  };
+    ...resolveGenerationSizes(
+      defaults,
+      mediaKind,
+      model,
+      mark?.canvasGeneratorSize,
+    ),
+    resolution: resolveResolutionForMediaType(
+      type,
+      model,
+      mark?.canvasGeneratorResolution || defaults.resolution || "2K",
+    ),
+    time: mark?.canvasGeneratorComposerTime ?? defaults.time,
+  });
+}
+
+function removeComposerChipAndRestoreFocus(
+  composer: HTMLElement,
+  savedRangeRef: { current: Range | null },
+  chipEl: HTMLElement,
+) {
+  const preferredRange = savedRangeRef.current?.cloneRange();
+  const insertAfter = chipEl.previousSibling;
+  const insertBefore = chipEl.nextSibling;
+  const tail = chipEl.nextElementSibling;
+  chipEl.remove();
+  if (
+    tail?.isConnected &&
+    tail.classList.contains("design-assistant__composer-caret-tail") &&
+    tail.textContent === "\u200b"
+  ) {
+    tail.remove();
+  }
+  focusCaretAfterRemovingComposerChip(
+    composer,
+    savedRangeRef,
+    insertAfter,
+    insertBefore,
+    preferredRange,
+  );
 }
 
 export const CanvasImageGeneratorComposer: React.FC<
@@ -131,6 +176,7 @@ export const CanvasImageGeneratorComposer: React.FC<
   const removeAttachmentChipRef = useRef<(chipEl: HTMLElement) => void>(
     () => {},
   );
+  const removeMdChipRef = useRef<(chipEl: HTMLElement) => void>(() => {});
   const restoredElementIdRef = useRef<string | null>(null);
   const isRestoringComposerRef = useRef(false);
   const generationOptionsRef = useRef<ChatPanelGenerationOptions | null>(null);
@@ -184,6 +230,7 @@ export const CanvasImageGeneratorComposer: React.FC<
 
   const [composerSession, setComposerSession] = useState(0);
   const [composerTextEmpty, setComposerTextEmpty] = useState(true);
+  const [composerTextLength, setComposerTextLength] = useState(0);
   const [hasComposerDraftText, setHasComposerDraftText] = useState(false);
   const [composerChipCount, setComposerChipCount] = useState(0);
   const [isSending, setIsSending] = useState(false);
@@ -191,6 +238,19 @@ export const CanvasImageGeneratorComposer: React.FC<
     useState<ChatPanelGenerationOptions>(() =>
       readInitialGenerationOptions(excalidrawAPI, elementId, mediaKind),
     );
+  const activeAspectRatioOptions = useChatAspectRatioOptionsForMediaType(
+    generationOptions.type,
+    generationOptions.model,
+  );
+  const activeResolutionOptions = useChatResolutionOptionsForMediaType(
+    generationOptions.type,
+    generationOptions.model,
+  );
+  const activeDurationOptions = useChatDurationOptionsForMediaType(
+    generationOptions.type,
+    generationOptions.model,
+  );
+  const activeSkills = useChatSkillsForMediaType(generationOptions.type);
 
   generationOptionsRef.current = generationOptions;
 
@@ -209,6 +269,32 @@ export const CanvasImageGeneratorComposer: React.FC<
       readInitialGenerationOptions(excalidrawAPI, elementId, mediaKind),
     );
   }, [elementId, excalidrawAPI, mediaKind]);
+
+  useEffect(() => {
+    if (activeSkills.length === 0) {
+      return;
+    }
+    setGenerationOptions((prev) => {
+      const next = normalizeGenerationOptionsForActiveModel(prev);
+      if (
+        next.type === prev.type &&
+        next.model === prev.model &&
+        next.imageSize === prev.imageSize &&
+        next.videoSize === prev.videoSize &&
+        next.resolution === prev.resolution &&
+        next.time === prev.time
+      ) {
+        return prev;
+      }
+      generationOptionsRef.current = next;
+      return next;
+    });
+  }, [
+    activeAspectRatioOptions,
+    activeDurationOptions,
+    activeResolutionOptions,
+    activeSkills,
+  ]);
 
   useEffect(() => {
     const el = excalidrawAPI
@@ -238,24 +324,41 @@ export const CanvasImageGeneratorComposer: React.FC<
     );
   }, [excalidrawAPI, elementId, activeSize, placeholderResolution]);
 
-  const syncDraftFromComposer = useCallback(() => {
-    const composer = composerRef.current;
-    if (!composer) {
-      setComposerTextEmpty(true);
-      return "";
-    }
-    normalizeComposerTextWhenEmpty(composer, savedRangeRef);
-    normalizeComposerChipsBeforeText(composer, savedRangeRef);
-    const showPlaceholder = shouldShowComposerPlaceholder(composer);
-    setComposerTextEmpty(showPlaceholder);
-    setHasComposerDraftText(!isComposerTextEmpty(composer));
-    setComposerChipCount(countComposerInlineImageChips(composer));
-    composer.classList.toggle(
-      "design-assistant__editable--empty",
-      showPlaceholder,
-    );
-    return getComposerDraftText(composer);
+  const applyComposerSyncResult = useCallback(
+    (result: {
+      draftText: string;
+      showPlaceholder: boolean;
+      inlineImageChipCount: number;
+    }) => {
+      setComposerTextLength(result.draftText.length);
+      setComposerTextEmpty(result.showPlaceholder);
+      setHasComposerDraftText(!result.showPlaceholder);
+      setComposerChipCount(result.inlineImageChipCount);
+      composerRef.current?.classList.toggle(
+        "design-assistant__editable--empty",
+        result.showPlaceholder,
+      );
+    },
+    [],
+  );
+
+  const hideComposerPlaceholderDuringIme = useCallback(() => {
+    setComposerTextEmpty(false);
   }, []);
+
+  const {
+    composerDomMutatingRef,
+    syncDraftFromComposer,
+    handleComposerBeforeInput,
+    handleComposerCompositionStart,
+    handleComposerCompositionEnd,
+    handleComposerBlur,
+  } = useComposerDraftSyncControls({
+    composerRef,
+    savedComposerRangeRef: savedRangeRef,
+    applySyncResult: applyComposerSyncResult,
+    hidePlaceholderDuringIme: hideComposerPlaceholderDuringIme,
+  });
 
   const flushComposerDraft = useCallback(() => {
     const composer = composerRef.current;
@@ -285,9 +388,9 @@ export const CanvasImageGeneratorComposer: React.FC<
     if (isRestoringComposerRef.current) {
       return;
     }
-    syncDraftFromComposer();
+    handleComposerBlur();
     flushComposerDraft();
-  }, [flushComposerDraft, syncDraftFromComposer]);
+  }, [flushComposerDraft, handleComposerBlur]);
 
   useEffect(() => () => saveComposerDraftOnLeave(), [saveComposerDraftOnLeave]);
 
@@ -337,14 +440,8 @@ export const CanvasImageGeneratorComposer: React.FC<
       return;
     }
     composer.focus();
-    const showPlaceholder = shouldShowComposerPlaceholder(composer);
-    composer.classList.toggle(
-      "design-assistant__editable--empty",
-      showPlaceholder,
-    );
-    setComposerTextEmpty(showPlaceholder);
-    setHasComposerDraftText(!isComposerTextEmpty(composer));
-  }, [composerSession, elementId]);
+    syncDraftFromComposer();
+  }, [composerSession, elementId, syncDraftFromComposer]);
 
   useEffect(() => {
     const onSelectionChange = () => {
@@ -437,6 +534,11 @@ export const CanvasImageGeneratorComposer: React.FC<
         wireComposerInlineImageChipRemoveControls(composer, (chipEl) => {
           removeAttachmentChipRef.current(chipEl);
         });
+        for (const chip of listComposerInlineMdChips(composer)) {
+          attachInlineMdChipClearButton(chip, (chipEl) => {
+            removeMdChipRef.current(chipEl);
+          });
+        }
         const refs = composerAttachmentImagePairFromDom(composer);
         setGenerationOptions((prev) => ({
           ...prev,
@@ -531,22 +633,10 @@ export const CanvasImageGeneratorComposer: React.FC<
       }
 
       const composer = composerRef.current;
-      const insertAfter = chipEl.previousSibling;
-      const tail = chipEl.nextElementSibling;
-      chipEl.remove();
-      if (
-        tail?.isConnected &&
-        tail.classList.contains("design-assistant__composer-caret-tail") &&
-        tail.textContent === "\u200b"
-      ) {
-        tail.remove();
-      }
       if (composer) {
-        focusCaretAfterRemovingComposerChip(
-          composer,
-          savedRangeRef,
-          insertAfter,
-        );
+        removeComposerChipAndRestoreFocus(composer, savedRangeRef, chipEl);
+      } else {
+        chipEl.remove();
       }
       syncDraftFromComposer();
       flushComposerDraft();
@@ -554,6 +644,29 @@ export const CanvasImageGeneratorComposer: React.FC<
     [flushComposerDraft, syncDraftFromComposer],
   );
   removeAttachmentChipRef.current = removeAttachmentChip;
+
+  const removeMdChip = useCallback(
+    (chipEl: HTMLElement) => {
+      detachInlineMdChipClearButton(chipEl);
+
+      if (!chipEl.isConnected) {
+        syncDraftFromComposer();
+        flushComposerDraft();
+        return;
+      }
+
+      const composer = composerRef.current;
+      if (composer) {
+        removeComposerChipAndRestoreFocus(composer, savedRangeRef, chipEl);
+      } else {
+        chipEl.remove();
+      }
+      syncDraftFromComposer();
+      flushComposerDraft();
+    },
+    [flushComposerDraft, syncDraftFromComposer],
+  );
+  removeMdChipRef.current = removeMdChip;
 
   const insertLoadingAttachmentChip = useCallback(
     (fileName: string) => {
@@ -626,10 +739,8 @@ export const CanvasImageGeneratorComposer: React.FC<
     attachmentInputRef.current?.click();
   }, [attachmentDisabledByConfig, composerAtChipLimit, maxComposerChips]);
 
-  const onAttachmentFilesSelected = useCallback(
-    async (event: React.ChangeEvent<HTMLInputElement>) => {
-      const files = Array.from(event.target.files ?? []);
-      event.target.value = "";
+  const uploadAttachmentFiles = useCallback(
+    async (files: File[]) => {
       const composer = composerRef.current;
       if (files.length === 0 || !composer) {
         return;
@@ -650,7 +761,11 @@ export const CanvasImageGeneratorComposer: React.FC<
       );
       if (attachmentFiles.length === 0) {
         showAppToast(
-          attachmentKind === "video" ? "请上传视频文件" : "请上传图片文件",
+          attachmentKind === "mixed"
+            ? "请上传图片或视频文件"
+            : attachmentKind === "video"
+            ? "请上传视频文件"
+            : "请上传图片文件",
           "warning",
         );
         return;
@@ -674,7 +789,8 @@ export const CanvasImageGeneratorComposer: React.FC<
         }
 
         try {
-          if (attachmentKind === "image") {
+          const mediaType = inferAttachmentMediaTypeFromFile(file);
+          if (mediaType === "image") {
             await assertImagePixelAspectRatioWithinLimit(file);
           }
           const uploaded = await uploadSimpleImage(file);
@@ -686,7 +802,7 @@ export const CanvasImageGeneratorComposer: React.FC<
             viewPath: uploaded.viewPath,
             fileName: file.name,
             fileId: uploaded.fileId,
-            mediaType: attachmentKind,
+            mediaType,
           });
           chip.replaceWith(readyChip);
           attachInlineImageChipClearButton(readyChip, removeAttachmentChip);
@@ -708,6 +824,8 @@ export const CanvasImageGeneratorComposer: React.FC<
           const message =
             err instanceof Error && err.message.trim()
               ? err.message
+              : attachmentKind === "mixed"
+              ? "附件上传失败"
               : attachmentKind === "video"
               ? "视频上传失败"
               : "图片上传失败";
@@ -735,6 +853,112 @@ export const CanvasImageGeneratorComposer: React.FC<
     ],
   );
 
+  const handleComposerPaste = useCallback(
+    (e: React.ClipboardEvent<HTMLDivElement>) => {
+      const dt = e.clipboardData;
+      if (!dt) {
+        return;
+      }
+
+      const composer = composerRef.current;
+      const pastedSegments = parseComposerSegmentsFromClipboardData(dt);
+      if (pastedSegments?.length && composer) {
+        e.preventDefault();
+        const allowedSegments = filterComposerSegmentsForAttachmentRules(
+          pastedSegments,
+          attachmentKind,
+          attachmentFileExts,
+          { maxChips: maxComposerChips },
+        );
+        if (!hasComposerSegmentsContent(allowedSegments)) {
+          const text = truncateTextToComposerRemainingCapacity(
+            userMessageSegmentsToPlainCopyText(allowedSegments),
+            composer,
+          );
+          if (text) {
+            document.execCommand("insertText", false, text);
+            syncDraftFromComposer();
+            flushComposerDraft();
+          }
+          return;
+        }
+
+        const inserted = insertComposerSegmentsAtSavedRange(
+          composer,
+          allowedSegments,
+          savedRangeRef,
+          {
+            maxChips: maxComposerChips,
+            ignoreChipLimit: true,
+          },
+        );
+        if (inserted) {
+          wireComposerInlineImageChipRemoveControls(composer, (chipEl) => {
+            removeAttachmentChipRef.current(chipEl);
+          });
+          for (const chip of listComposerInlineMdChips(composer)) {
+            attachInlineMdChipClearButton(chip, removeMdChip);
+          }
+          syncDraftFromComposer();
+          flushComposerDraft();
+        }
+        return;
+      }
+
+      const attachmentFiles: File[] = [];
+      if (dt.items?.length) {
+        for (let i = 0; i < dt.items.length; i++) {
+          const item = dt.items[i];
+          if (item.kind !== "file") {
+            continue;
+          }
+          const file = item.getAsFile();
+          if (
+            file &&
+            isAllowedAttachmentFile(file, attachmentKind, attachmentFileExts)
+          ) {
+            attachmentFiles.push(file);
+          }
+        }
+      }
+      if (attachmentFiles.length === 0 && dt.files?.length) {
+        for (let i = 0; i < dt.files.length; i++) {
+          const file = dt.files[i];
+          if (
+            isAllowedAttachmentFile(file, attachmentKind, attachmentFileExts)
+          ) {
+            attachmentFiles.push(file);
+          }
+        }
+      }
+
+      if (attachmentFiles.length === 0) {
+        return;
+      }
+
+      e.preventDefault();
+      void uploadAttachmentFiles(attachmentFiles);
+    },
+    [
+      attachmentFileExts,
+      attachmentKind,
+      flushComposerDraft,
+      maxComposerChips,
+      removeMdChip,
+      syncDraftFromComposer,
+      uploadAttachmentFiles,
+    ],
+  );
+
+  const onAttachmentFilesSelected = useCallback(
+    async (event: React.ChangeEvent<HTMLInputElement>) => {
+      const files = Array.from(event.target.files ?? []);
+      event.target.value = "";
+      await uploadAttachmentFiles(files);
+    },
+    [uploadAttachmentFiles],
+  );
+
   const handleSend = useCallback(async () => {
     if (isSending) {
       return;
@@ -742,10 +966,14 @@ export const CanvasImageGeneratorComposer: React.FC<
     flushComposerDraft();
     const composer = composerRef.current;
     const segments = composer ? snapshotComposerSegments(composer) : [];
-    const question =
+    const questionFromSegments =
       segments.length > 0
         ? buildQuestionPlainTextFromSegments(segments).trim()
-        : syncDraftFromComposer().trim();
+        : "";
+    const question =
+      questionFromSegments ||
+      segments.find((seg) => seg.type === "mdChip")?.mdName.trim() ||
+      "";
     if (!question) {
       return;
     }
@@ -760,6 +988,9 @@ export const CanvasImageGeneratorComposer: React.FC<
             file_name: "",
           })),
         };
+    const userQuoteMd = composer
+      ? composerUserQuoteMdFromDom(composer)
+      : ([] as ChatStreamNewUserQuoteMdItem[]);
 
     setIsSending(true);
     try {
@@ -772,7 +1003,10 @@ export const CanvasImageGeneratorComposer: React.FC<
           image: composerRefs.image,
           user_upload_file_ids: composerRefs.user_upload_file_ids,
         },
-        composerRefs,
+        composerRefs: {
+          ...composerRefs,
+          user_quote_md: userQuoteMd,
+        },
       });
     } finally {
       setIsSending(false);
@@ -783,7 +1017,6 @@ export const CanvasImageGeneratorComposer: React.FC<
     generationOptions,
     isSending,
     flushComposerDraft,
-    syncDraftFromComposer,
   ]);
 
   return (
@@ -827,7 +1060,12 @@ export const CanvasImageGeneratorComposer: React.FC<
                 suppressContentEditableWarning
                 onInput={() => syncDraftFromComposer()}
                 onFocus={() => syncDraftFromComposer()}
-                onBlur={saveComposerDraftOnLeave}
+                onBlur={() => {
+                  if (composerDomMutatingRef.current) {
+                    return;
+                  }
+                  saveComposerDraftOnLeave();
+                }}
                 onKeyDown={(event) => {
                   if (event.nativeEvent.isComposing) {
                     return;
@@ -841,8 +1079,13 @@ export const CanvasImageGeneratorComposer: React.FC<
                   event.preventDefault();
                   void handleSend();
                 }}
+                onBeforeInput={handleComposerBeforeInput}
+                onCompositionStart={handleComposerCompositionStart}
+                onCompositionEnd={handleComposerCompositionEnd}
+                onPaste={handleComposerPaste}
               />
             </div>
+            <ComposerTextLengthCounter length={composerTextLength} />
           </div>
           <div className="home-entry-hero__toolbar canvas-image-generator-composer__toolbar">
             <div className="canvas-image-generator-composer__toolbar-start">
@@ -890,13 +1133,19 @@ export const CanvasImageGeneratorComposer: React.FC<
               <ComposerGenerationConfigControls
                 className="home-entry-hero__generation-config"
                 mediaType={generationOptions.type}
+                model={generationOptions.model}
                 size={activeSize}
                 resolution={generationOptions.resolution}
                 time={generationOptions.time}
                 onSizeChange={(size) =>
                   setGenerationOptions((prev) => ({
                     ...prev,
-                    ...patchGenerationSizeForMediaType(prev.type, size, prev),
+                    ...patchGenerationSizeForMediaType(
+                      prev.type,
+                      prev.model,
+                      size,
+                      prev,
+                    ),
                   }))
                 }
                 onResolutionChange={(resolution) =>
@@ -919,7 +1168,10 @@ export const CanvasImageGeneratorComposer: React.FC<
                 onMenuOpenChange={closeGenConfigOnModelOpen}
                 onChange={(model) => {
                   setGenerationOptions((prev) => {
-                    const next = { ...prev, model };
+                    const next = normalizeGenerationOptionsForActiveModel({
+                      ...prev,
+                      model,
+                    });
                     generationOptionsRef.current = next;
                     return next;
                   });

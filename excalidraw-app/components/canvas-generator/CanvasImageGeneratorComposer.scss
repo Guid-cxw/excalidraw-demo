@@ -141,8 +141,7 @@
   }
 
   .home-entry-hero__input-shell {
-    padding-left: 0;
-    padding-right: 0;
+    padding: 0;
   }
 
   .design-assistant__editable--empty::before {
@@ -234,6 +233,41 @@
     .home-entry-hero__icon-btn svg {
       width: var(--home-hero-tool-icon);
       height: var(--home-hero-tool-icon);
+    }
+  }
+
+  @media (max-width: 768px) {
+    .home-entry-hero__composer-wrap .home-entry-hero__composer {
+      padding: 14px 12px 12px;
+    }
+
+    .home-entry-hero__input-shell {
+      padding: 0;
+    }
+
+    .home-entry-hero__composer-field {
+      min-height: 3.25rem;
+    }
+
+    /* 不受首页 H5 纵向工具栏样式影响，保持单行布局 */
+    .canvas-image-generator-composer__toolbar.home-entry-hero__toolbar {
+      flex-direction: row;
+      align-items: center;
+      flex-wrap: nowrap;
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .canvas-image-generator-composer__toolbar-end {
+      flex: 1;
+      min-width: 0;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+
+      &::-webkit-scrollbar {
+        display: none;
+      }
     }
   }
 }

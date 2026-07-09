@@ -30,6 +30,8 @@ import {
   resolvablePromise,
   isRunningInIframe,
   isDevEnv,
+  getFormFactor,
+  MQ_MAX_MOBILE,
 } from "@excalidraw/common";
 import polyfill from "@excalidraw/excalidraw/polyfill";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -155,7 +157,10 @@ import {
 } from "./lib";
 import { APP_V1_UNAUTHORIZED_EVENT } from "./lib/app/v1Unauthorized";
 
-import { exportToExcalidrawPlus } from "./components/ExportToExcalidrawPlus";
+import {
+  ExportToExcalidrawPlus,
+  exportToExcalidrawPlus,
+} from "./components/ExportToExcalidrawPlus";
 import {
   exportToBackend,
   getCollaborationLinkData,
@@ -1468,10 +1473,42 @@ export const ExcalidrawWrapper = () => {
             UIOptions={{
               /** 首页已移除 Excalidraw 欢迎屏；空画布时不要自动打开欢迎层 */
               welcomeScreen: false,
+              /** 窄屏（≤599px）仍用顶部工具栏（tablet compact UI），不走底部 MobileToolBar */
+              getFormFactor: (width, height) => {
+                const defaultFactor = getFormFactor(width, height);
+                if (width <= MQ_MAX_MOBILE && defaultFactor === "phone") {
+                  return "tablet";
+                }
+                return defaultFactor;
+              },
               canvasActions: {
                 toggleTheme: true,
                 export: {
                   onExportToBackend,
+                  renderCustomUI: excalidrawAPI
+                    ? (elements, appState, files) => {
+                        return (
+                          <ExportToExcalidrawPlus
+                            elements={elements}
+                            appState={appState}
+                            files={files}
+                            name={excalidrawAPI.getName()}
+                            onError={(error: Error) => {
+                              excalidrawAPI?.updateScene({
+                                appState: {
+                                  errorMessage: error.message,
+                                },
+                              });
+                            }}
+                            onSuccess={() => {
+                              excalidrawAPI.updateScene({
+                                appState: { openDialog: null },
+                              });
+                            }}
+                          />
+                        );
+                      }
+                    : undefined,
                 },
               },
             }}
@@ -1482,11 +1519,8 @@ export const ExcalidrawWrapper = () => {
             autoFocus={true}
             theme={editorTheme}
             onThemeChange={setAppTheme}
-            renderTopLeftUI={(isMobile) => (
-              <AppCanvasProjectTitle
-                isMobile={isMobile}
-                sceneReady={canvasBootstrapReady}
-              />
+            renderTopLeftUI={() => (
+              <AppCanvasProjectTitle sceneReady={canvasBootstrapReady} />
             )}
             renderTopRightUI={(isMobile) => {
               const showCollabExtras =
@@ -1510,7 +1544,11 @@ export const ExcalidrawWrapper = () => {
             onLinkOpen={(element, event) => {
               if (element.link && isElementLink(element.link)) {
                 event.preventDefault();
-                excalidrawAPI?.scrollToContent(element.link, { animate: true });
+                excalidrawAPI?.setViewport({
+                  target: element.link,
+                  fit: "scale-down",
+                  animation: true,
+                });
               }
             }}
           >

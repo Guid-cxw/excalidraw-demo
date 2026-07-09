@@ -10,6 +10,7 @@ import {
 import { SkillBookIcon } from "../icons";
 
 export type SkillBookPopoverAnchor = "start" | "end" | "center";
+export type SkillBookPopoverPlacement = "above" | "below";
 
 export type SkillBookPopoverPanelProps = {
   menuId: string;
@@ -21,6 +22,8 @@ export type SkillBookPopoverPanelProps = {
   onSelect: (item: HbSkillBookItem) => void;
   /** 画布 / 首页 composer：相对触发按钮居中 */
   anchor?: SkillBookPopoverAnchor;
+  /** 弹层相对触发按钮的展开方向，默认向上 */
+  placement?: SkillBookPopoverPlacement;
 };
 
 /** skills 技能书浮层内容（与画布 design-assistant 共用样式类名） */
@@ -33,11 +36,13 @@ export const SkillBookPopoverPanel: React.FC<SkillBookPopoverPanelProps> = ({
   selectedId,
   onSelect,
   anchor = "start",
+  placement = "above",
 }) => (
   <div
     className={clsx(
       "design-assistant__skill-popover",
       "design-assistant__skill-book-popover",
+      placement === "below" && "design-assistant__skill-book-popover--below",
       anchor === "end" && "design-assistant__skill-book-popover--anchor-end",
       anchor === "center" &&
         "design-assistant__skill-book-popover--anchor-center",
@@ -139,7 +144,13 @@ export const SkillBookPopoverWrap: React.FC<SkillBookPopoverWrapProps> = ({
   children,
   ...panelProps
 }) => (
-  <div className="design-assistant__skill-book-wrap" ref={wrapRef}>
+  <div
+    className={clsx(
+      "design-assistant__skill-book-wrap",
+      menuOpen && "design-assistant__skill-book-wrap--popover-open",
+    )}
+    ref={wrapRef}
+  >
     {menuOpen && <SkillBookPopoverPanel {...panelProps} />}
     {children}
   </div>

@@ -16,7 +16,7 @@ import type { HbSkillBookItem } from "../../api/v1";
 export const SKILL_BOOK_TYPE_FILTERS = [
   { value: 1, label: "图片" },
   { value: 2, label: "视频" },
-  { value: 3, label: "文本" },
+  { value: 3, label: "脚本" },
 ] as const;
 
 export const VIDEO_STORYBOARD_SKILL_NAME = "视频生分镜头脚本";

@@ -1,3 +1,5 @@
+import { computeVideoModelCreditCost } from "./creditDisplayVideoCosts";
+
 import type { ModelPreferenceTab } from "./hbTemplateDictionaries";
 import type { HdUpscalePresetKey } from "../design-assistant/generationOptions";
 
@@ -30,8 +32,9 @@ export const COMPOSER_MODEL_TITLE = {
   SEEDREAM_45: "seedream4.5",
   SEEDREAM_50: "seedream5.0",
   GPT_IMAGE_2: "QinHui-image2",
-  SEEDANCE_15_PRO: "Seedance-1.5-pro",
   SEEDANCE_20: "Seedance-2.0",
+  SEEDANCE_20_FAST: "seedance-2.0-fast",
+  SEEDANCE_20_MINI: "seedance-2.0-mini",
   DOUBAO_SEED_20_PRO: "Doubao-Seed-2.0-pro",
 } as const;
 
@@ -62,24 +65,6 @@ const COMPOSER_IMAGE_MODEL_CREDIT: Readonly<Record<string, number>> = {
   [COMPOSER_MODEL_TITLE.SEEDREAM_50]: 68,
 };
 
-const SEEDANCE_15_PRO_CREDIT_BY_SECONDS: Record<number, number> = {
-  5: 518,
-  10: 999,
-};
-
-const SEEDANCE_20_CREDIT_BY_SECONDS: Record<number, number> = {
-  5: 1499,
-  10: 2999,
-};
-
-/** 按时长计费的视频模型 */
-const COMPOSER_VIDEO_MODEL_CREDIT: Readonly<
-  Record<string, Readonly<Record<number, number>>>
-> = {
-  [COMPOSER_MODEL_TITLE.SEEDANCE_15_PRO]: SEEDANCE_15_PRO_CREDIT_BY_SECONDS,
-  [COMPOSER_MODEL_TITLE.SEEDANCE_20]: SEEDANCE_20_CREDIT_BY_SECONDS,
-};
-
 function normalizeResolutionKey(resolution: string): string {
   const compact = resolution.trim().toUpperCase().replace(/\s/g, "");
   if (compact === "1K" || compact === "2K" || compact === "4K") {
@@ -94,28 +79,6 @@ function normalizeQualityKey(quality: string): string {
     return q;
   }
   return "medium";
-}
-
-function lookupVideoCreditByDuration(
-  table: Record<number, number>,
-  time: number,
-): number | null {
-  if (table[time] != null) {
-    return table[time]!;
-  }
-  const durations = Object.keys(table)
-    .map(Number)
-    .sort((a, b) => a - b);
-  if (durations.length === 0) {
-    return null;
-  }
-  let matched = durations[0]!;
-  for (const d of durations) {
-    if (time >= d) {
-      matched = d;
-    }
-  }
-  return table[matched] ?? null;
 }
 
 /** 按文本模型固定积分计价；未知模型返回 `null`（已应用展示折扣）。 */
@@ -150,11 +113,7 @@ export function computeComposerGenerationCreditCost(
   let base: number | null = null;
 
   if (input.mediaType === "video") {
-    const table = COMPOSER_VIDEO_MODEL_CREDIT[model];
-    if (table == null) {
-      return null;
-    }
-    base = lookupVideoCreditByDuration(table, input.time);
+    base = computeVideoModelCreditCost(model, input.resolution, input.time);
   } else if (model === COMPOSER_MODEL_TITLE.GPT_IMAGE_2) {
     const res = normalizeResolutionKey(input.resolution);
     const quality = normalizeQualityKey(input.quality ?? "medium");
@@ -171,13 +130,11 @@ export function computeComposerGenerationCreditCost(
 // ---------------------------------------------------------------------------
 
 /** kjgn 高清放大（`id:1`）按档位原始积分 */
-const KJGN_HD_UPSCALE_BASE_CREDIT_BY_SIZE: Record<
-  HdUpscalePresetKey,
-  number
-> = {
-  "2k": 36,
-  "4k": 68,
-};
+const KJGN_HD_UPSCALE_BASE_CREDIT_BY_SIZE: Record<HdUpscalePresetKey, number> =
+  {
+    "2k": 36,
+    "4k": 68,
+  };
 
 /**
  * kjgn 单项功能原始积分（与接口 `id` 对齐）。
@@ -185,16 +142,17 @@ const KJGN_HD_UPSCALE_BASE_CREDIT_BY_SIZE: Record<
  * - `4` 编辑文字 · 应用修改
  * - `5` 扩图
  */
-const KJGN_ACTION_BASE_CREDIT_COST: Readonly<
-  Record<"2" | "4" | "5", number>
-> = {
-  "2": 68,
-  "4": 126,
-  "5": 68,
-};
+const KJGN_ACTION_BASE_CREDIT_COST: Readonly<Record<"2" | "4" | "5", number>> =
+  {
+    "2": 68,
+    "4": 126,
+    "5": 68,
+  };
 
 export function getKjgnHdUpscaleCreditCost(preset: HdUpscalePresetKey): number {
-  return applyCreditDisplayDiscount(KJGN_HD_UPSCALE_BASE_CREDIT_BY_SIZE[preset]);
+  return applyCreditDisplayDiscount(
+    KJGN_HD_UPSCALE_BASE_CREDIT_BY_SIZE[preset],
+  );
 }
 
 /** kjgn 工具栏单项展示积分；未知 `id` 返回 `null` */

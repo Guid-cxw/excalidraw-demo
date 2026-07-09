@@ -7,6 +7,7 @@ export * from "./hbTemplateDictionaries";
 export * from "./appToast";
 export * from "./canvasEmbedVideoPlayback";
 export * from "./canvasImageGenerator";
+export * from "./canvasOrganizeElements";
 export * from "./canvasUploadImageInsert";
 export * from "./canvasUploadVideoInsert";
 export * from "./designAssistantCanvasImage";

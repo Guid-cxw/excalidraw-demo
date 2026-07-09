@@ -33,8 +33,13 @@ import {
 import {
   activeGenerationSize,
   getDefaultGenerationOptionsFromDict,
+  normalizeGenerationOptionsForActiveModel,
   patchGenerationSizeForMediaType,
   resolveSkillModelForMediaType,
+  useChatAspectRatioOptionsForMediaType,
+  useChatDurationOptionsForMediaType,
+  useChatResolutionOptionsForMediaType,
+  useChatSkillsForMediaType,
   useGenerationOptionsDictDefaults,
   type GenerationOptionsDictDefaults,
   type ModelPreferenceTab,
@@ -52,6 +57,7 @@ import {
 } from "../hooks/useHomeHeroTypewriterPlaceholder";
 
 import "../homeEntryComposer.scss";
+
 import { HomeHeroModelPicker } from "./HomeHeroModelPicker";
 import { HomeEntryTooltip } from "./HomeEntryTooltip";
 
@@ -79,6 +85,19 @@ export const HomeHeroSearch: React.FC = () => {
     initialGenerationDefaults.resolution,
   );
   const [time, setTime] = useState(initialGenerationDefaults.time);
+  const activeAspectRatioOptions = useChatAspectRatioOptionsForMediaType(
+    mediaMode,
+    model,
+  );
+  const activeResolutionOptions = useChatResolutionOptionsForMediaType(
+    mediaMode,
+    model,
+  );
+  const activeDurationOptions = useChatDurationOptionsForMediaType(
+    mediaMode,
+    model,
+  );
+  const activeSkills = useChatSkillsForMediaType(mediaMode);
 
   const applyGenerationDictDefaults = useCallback(
     (defaults: GenerationOptionsDictDefaults) => {
@@ -92,22 +111,62 @@ export const HomeHeroSearch: React.FC = () => {
   );
   useGenerationOptionsDictDefaults(applyGenerationDictDefaults);
 
+  useEffect(() => {
+    if (activeSkills.length === 0) {
+      return;
+    }
+    const next = normalizeGenerationOptionsForActiveModel({
+      type: mediaMode,
+      model,
+      imageSize,
+      videoSize,
+      resolution,
+      time,
+    });
+    if (
+      next.type === mediaMode &&
+      next.model === model &&
+      next.imageSize === imageSize &&
+      next.videoSize === videoSize &&
+      next.resolution === resolution &&
+      next.time === time
+    ) {
+      return;
+    }
+    setMediaMode(next.type);
+    setModel(next.model);
+    setImageSize(next.imageSize);
+    setVideoSize(next.videoSize);
+    setResolution(next.resolution);
+    setTime(next.time);
+  }, [
+    activeAspectRatioOptions,
+    activeDurationOptions,
+    activeResolutionOptions,
+    activeSkills,
+    imageSize,
+    mediaMode,
+    model,
+    resolution,
+    time,
+    videoSize,
+  ]);
+
   const activeSize = useMemo(
     () => activeGenerationSize({ type: mediaMode, imageSize, videoSize }),
     [mediaMode, imageSize, videoSize],
   );
   const handleSizeChange = useCallback(
     (value: string) => {
-      const patch = patchGenerationSizeForMediaType(mediaMode, value, {
+      const patch = patchGenerationSizeForMediaType(mediaMode, model, value, {
         imageSize,
         videoSize,
       });
       setImageSize(patch.imageSize);
       setVideoSize(patch.videoSize);
     },
-    [mediaMode, imageSize, videoSize],
+    [mediaMode, model, imageSize, videoSize],
   );
-
   const {
     skillBookMenuOpen,
     setSkillBookMenuOpen,
@@ -201,17 +260,29 @@ export const HomeHeroSearch: React.FC = () => {
       document.removeEventListener("pointerdown", onPointerDown, {
         capture: true,
       });
-  }, [skillBookMenuOpen]);
+  }, [setSkillBookMenuOpen, skillBookMenuOpen]);
 
   const handleMediaModeChange = useCallback(
     (mode: ModelPreferenceTab) => {
       if (lockedMediaType && lockedMediaType !== mode) {
         return;
       }
-      setMediaMode(mode);
-      setModel((current) => resolveSkillModelForMediaType(mode, current));
+      const next = normalizeGenerationOptionsForActiveModel({
+        type: mode,
+        model: resolveSkillModelForMediaType(mode, model),
+        imageSize,
+        videoSize,
+        resolution,
+        time,
+      });
+      setMediaMode(next.type);
+      setModel(next.model);
+      setImageSize(next.imageSize);
+      setVideoSize(next.videoSize);
+      setResolution(next.resolution);
+      setTime(next.time);
     },
-    [lockedMediaType],
+    [imageSize, lockedMediaType, model, resolution, time, videoSize],
   );
 
   const removeSelectedSkillBook = useCallback(() => {
@@ -219,23 +290,29 @@ export const HomeHeroSearch: React.FC = () => {
     setComposerFocused(false);
     setSelectedSkillBookId(null);
     setComposerKey((key) => key + 1);
-  }, [resetComposer]);
+  }, [resetComposer, setSelectedSkillBookId]);
 
   const applySkillBookItem = useCallback(
     (item: HbSkillBookItem) => {
       const { model: nextModel, mediaType: nextMediaType } =
         resolveSkillBookApplyModelAndMediaType(item);
 
-      if (nextModel) {
-        setModel(nextModel);
-      } else if (nextMediaType) {
-        setModel((current) =>
-          resolveSkillModelForMediaType(nextMediaType, current),
-        );
-      }
-      if (nextMediaType) {
-        setMediaMode(nextMediaType);
-      }
+      const next = normalizeGenerationOptionsForActiveModel({
+        type: nextMediaType ?? mediaMode,
+        model:
+          nextModel ??
+          resolveSkillModelForMediaType(nextMediaType ?? mediaMode, model),
+        imageSize,
+        videoSize,
+        resolution,
+        time,
+      });
+      setMediaMode(next.type);
+      setModel(next.model);
+      setImageSize(next.imageSize);
+      setVideoSize(next.videoSize);
+      setResolution(next.resolution);
+      setTime(next.time);
 
       resetComposer();
       setTextSkillSendCreditCost(getTextSkillSendCreditCost(item));
@@ -245,7 +322,18 @@ export const HomeHeroSearch: React.FC = () => {
         pendingVideoStoryboardAttachmentPickerRef.current = true;
       }
     },
-    [resetComposer, setSelectedSkillBookId, setTextSkillSendCreditCost],
+    [
+      imageSize,
+      mediaMode,
+      model,
+      resetComposer,
+      resolution,
+      setSkillBookMenuOpen,
+      setSelectedSkillBookId,
+      setTextSkillSendCreditCost,
+      time,
+      videoSize,
+    ],
   );
 
   const buildPendingPayload = useCallback(() => {
@@ -437,152 +525,169 @@ export const HomeHeroSearch: React.FC = () => {
             <ComposerTextLengthCounter length={composerTextLength} />
           </div>
           <div className="home-entry-hero__toolbar">
-            <div className="home-entry-hero__toolbar-left">
+            {!isTextSkillBookSelected && (
+              <div className="home-entry-hero__toolbar-mode-model">
+                <div className="home-entry-hero__mode-tabs" role="tablist">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mediaMode === "image"}
+                    aria-disabled={
+                      lockedMediaType != null && lockedMediaType !== "image"
+                    }
+                    className={clsx(
+                      "home-entry-hero__mode-tab",
+                      mediaMode === "image" &&
+                        "home-entry-hero__mode-tab--active",
+                      lockedMediaType != null &&
+                        lockedMediaType !== "image" &&
+                        "home-entry-hero__mode-tab--disabled",
+                    )}
+                    onClick={() => handleMediaModeChange("image")}
+                  >
+                    图像
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mediaMode === "video"}
+                    aria-disabled={
+                      lockedMediaType != null && lockedMediaType !== "video"
+                    }
+                    className={clsx(
+                      "home-entry-hero__mode-tab",
+                      mediaMode === "video" &&
+                        "home-entry-hero__mode-tab--active",
+                      lockedMediaType != null &&
+                        lockedMediaType !== "video" &&
+                        "home-entry-hero__mode-tab--disabled",
+                    )}
+                    onClick={() => handleMediaModeChange("video")}
+                  >
+                    视频
+                  </button>
+                </div>
+                <HomeHeroModelPicker
+                  mediaMode={mediaMode}
+                  value={model}
+                  onChange={setModel}
+                />
+              </div>
+            )}
+            <div className="home-entry-hero__toolbar-actions">
               {!isTextSkillBookSelected && (
-                <>
-                  <div className="home-entry-hero__mode-tabs" role="tablist">
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={mediaMode === "image"}
-                      aria-disabled={
-                        lockedMediaType != null && lockedMediaType !== "image"
-                      }
-                      className={clsx(
-                        "home-entry-hero__mode-tab",
-                        mediaMode === "image" &&
-                          "home-entry-hero__mode-tab--active",
-                        lockedMediaType != null &&
-                          lockedMediaType !== "image" &&
-                          "home-entry-hero__mode-tab--disabled",
-                      )}
-                      onClick={() => handleMediaModeChange("image")}
-                    >
-                      图像
-                    </button>
-                    <button
-                      type="button"
-                      role="tab"
-                      aria-selected={mediaMode === "video"}
-                      aria-disabled={
-                        lockedMediaType != null && lockedMediaType !== "video"
-                      }
-                      className={clsx(
-                        "home-entry-hero__mode-tab",
-                        mediaMode === "video" &&
-                          "home-entry-hero__mode-tab--active",
-                        lockedMediaType != null &&
-                          lockedMediaType !== "video" &&
-                          "home-entry-hero__mode-tab--disabled",
-                      )}
-                      onClick={() => handleMediaModeChange("video")}
-                    >
-                      视频
-                    </button>
-                  </div>
-                  <HomeHeroModelPicker
-                    mediaMode={mediaMode}
-                    value={model}
-                    onChange={setModel}
-                  />
-                  <ComposerGenerationConfigControls
-                    className="home-entry-hero__generation-config"
-                    mediaType={mediaMode}
-                    size={activeSize}
-                    resolution={resolution}
-                    time={time}
-                    onSizeChange={handleSizeChange}
-                    onResolutionChange={setResolution}
-                    onTimeChange={setTime}
-                  />
-                </>
+                <ComposerGenerationConfigControls
+                  className="home-entry-hero__generation-config"
+                  clampPopoversToViewport
+                  mediaType={mediaMode}
+                  model={model}
+                  size={activeSize}
+                  resolution={resolution}
+                  time={time}
+                  onSizeChange={handleSizeChange}
+                  onResolutionChange={setResolution}
+                  onTimeChange={setTime}
+                />
               )}
-            </div>
-            <div className="home-entry-hero__toolbar-right">
-              <SkillBookPopoverWrap
-                wrapRef={skillBookWrapRef}
-                menuOpen={skillBookMenuOpen}
-                menuId={skillBookMenuId}
-                popoverTitleId={skillBookPopoverTitleId}
-                typeFilter={skillBookTypeFilter}
-                onTypeFilterChange={setSkillBookTypeFilter}
-                items={filteredSkillBookItems}
-                selectedId={selectedSkillBookId}
-                onSelect={applySkillBookItem}
-                anchor="center"
-              >
-                <HomeEntryTooltip placement="above" label="skills">
+              <div className="home-entry-hero__toolbar-right">
+                <SkillBookPopoverWrap
+                  wrapRef={skillBookWrapRef}
+                  menuOpen={skillBookMenuOpen}
+                  menuId={skillBookMenuId}
+                  popoverTitleId={skillBookPopoverTitleId}
+                  typeFilter={skillBookTypeFilter}
+                  onTypeFilterChange={setSkillBookTypeFilter}
+                  items={filteredSkillBookItems}
+                  selectedId={selectedSkillBookId}
+                  onSelect={applySkillBookItem}
+                  anchor="center"
+                  placement="below"
+                >
+                  <div
+                    className={clsx(
+                      "composer-gen-config__tool",
+                      skillBookMenuOpen &&
+                        "composer-gen-config__tool--popover-open",
+                    )}
+                  >
+                    <button
+                      type="button"
+                      className={clsx(
+                        "composer-gen-config__tool-btn",
+                        (skillBookMenuOpen || selectedSkillBook) &&
+                          "composer-gen-config__tool-btn--active",
+                      )}
+                      aria-label="skills"
+                      aria-expanded={skillBookMenuOpen}
+                      aria-haspopup="listbox"
+                      aria-controls={
+                        skillBookMenuOpen ? skillBookMenuId : undefined
+                      }
+                      onClick={() => {
+                        toggleSkillBookMenu();
+                      }}
+                    >
+                      <SkillBookIcon />
+                    </button>
+                    <span className="composer-gen-config__tool-tip" aria-hidden>
+                      skills
+                    </span>
+                  </div>
+                </SkillBookPopoverWrap>
+                <HomeEntryTooltip
+                  placement="above"
+                  label={
+                    composerAtChipLimit
+                      ? maxComposerChips <= 0
+                        ? "当前配置不支持附件"
+                        : `聊天框参考文件不超过${maxComposerChips}个`
+                      : "上传附件"
+                  }
+                >
                   <button
                     type="button"
                     className={clsx(
                       "home-entry-hero__icon-btn",
-                      (skillBookMenuOpen || selectedSkillBook) &&
-                        "home-entry-hero__icon-btn--active",
+                      maxComposerChips <= 0 &&
+                        "home-entry-hero__icon-btn--disabled",
+                      isVideoStoryboardSkillSelected &&
+                        !hasComposerVideoAttachment &&
+                        !hasUploading &&
+                        "home-entry-hero__icon-btn--needs-attachment",
                     )}
-                    aria-label="skills"
-                    aria-expanded={skillBookMenuOpen}
-                    aria-haspopup="listbox"
-                    aria-controls={
-                      skillBookMenuOpen ? skillBookMenuId : undefined
-                    }
+                    aria-label="上传附件"
+                    aria-disabled={composerAtChipLimit}
                     onClick={(e) => {
-                      toggleSkillBookMenu();
+                      openAttachmentPicker();
                       e.currentTarget.blur();
                     }}
                   >
-                    <SkillBookIcon />
+                    <HomeFolderIcon size={17} />
                   </button>
                 </HomeEntryTooltip>
-              </SkillBookPopoverWrap>
-              <HomeEntryTooltip
-                placement="above"
-                label={
-                  composerAtChipLimit
-                    ? maxComposerChips <= 0
-                      ? "当前配置不支持附件"
-                      : `聊天框参考文件不超过${maxComposerChips}个`
-                    : "上传附件"
-                }
-              >
+                <span
+                  className="home-entry-hero__toolbar-divider"
+                  aria-hidden
+                />
                 <button
                   type="button"
                   className={clsx(
-                    "home-entry-hero__icon-btn",
-                    maxComposerChips <= 0 &&
-                      "home-entry-hero__icon-btn--disabled",
-                    isVideoStoryboardSkillSelected &&
-                      !hasComposerVideoAttachment &&
-                      !hasUploading &&
-                      "home-entry-hero__icon-btn--needs-attachment",
+                    "home-entry-hero__send",
+                    sendCreditCost != null &&
+                      "home-entry-hero__send--with-cost",
+                    canSend && "home-entry-hero__send--active",
                   )}
-                  aria-label="上传附件"
-                  aria-disabled={composerAtChipLimit}
-                  onClick={(e) => {
-                    openAttachmentPicker();
-                    e.currentTarget.blur();
-                  }}
+                  aria-label={sendAriaLabel}
+                  disabled={!canSend || isSubmitting}
+                  onClick={() => void handleSubmit()}
                 >
-                  <HomeFolderIcon size={17} />
+                  {sendCreditCost != null ? (
+                    <ComposerCreditCostBadge cost={sendCreditCost} />
+                  ) : (
+                    <HomeSendIcon size={16} />
+                  )}
                 </button>
-              </HomeEntryTooltip>
-              <span className="home-entry-hero__toolbar-divider" aria-hidden />
-              <button
-                type="button"
-                className={clsx(
-                  "home-entry-hero__send",
-                  sendCreditCost != null && "home-entry-hero__send--with-cost",
-                  canSend && "home-entry-hero__send--active",
-                )}
-                aria-label={sendAriaLabel}
-                disabled={!canSend || isSubmitting}
-                onClick={() => void handleSubmit()}
-              >
-                {sendCreditCost != null ? (
-                  <ComposerCreditCostBadge cost={sendCreditCost} />
-                ) : (
-                  <HomeSendIcon size={16} />
-                )}
-              </button>
+              </div>
             </div>
           </div>
         </div>

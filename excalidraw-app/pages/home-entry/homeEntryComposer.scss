@@ -14,13 +14,8 @@
 
   position: relative;
   border: none;
-  padding: 0.5rem 0.75rem 0.4375rem;
   background: var(--da-composer-bg);
   box-sizing: border-box;
-
-  &:has(.home-entry-hero__composer-field--with-skill) {
-    padding-top: 0;
-  }
 
   --home-hero-composer-font-size: 0.9375rem;
   --home-hero-composer-line-height: 1.55;
@@ -164,7 +159,7 @@
       display: inline-flex;
       align-items: center;
       justify-content: flex-start;
-      width: 114px;
+      max-width: 114px;
       height: 24px;
       margin: 0 0.125rem;
       padding-left: 0.25rem;
@@ -266,13 +261,9 @@
       background: rgba(26, 26, 30, 0.9);
     }
 
-    .design-assistant__inline-image-chip:not(
-        .design-assistant__inline-image-chip--ghost
-      ):hover
+    .design-assistant__inline-image-chip:not(.design-assistant__inline-image-chip--ghost):hover
       .design-assistant__inline-image-chip__clear,
-    .design-assistant__inline-image-chip:not(
-        .design-assistant__inline-image-chip--ghost
-      ):focus-within
+    .design-assistant__inline-image-chip:not(.design-assistant__inline-image-chip--ghost):focus-within
       .design-assistant__inline-image-chip__clear {
       display: inline-flex;
     }

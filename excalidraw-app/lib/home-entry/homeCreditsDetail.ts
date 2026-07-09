@@ -1,11 +1,14 @@
 import type { HbUserBillingInfoItem } from "../../api/v1";
 
 export type CreditsDetailFilter = "all" | "earned" | "spent";
+export type CreditsDetailChangeKind = "earned" | "spent";
+export type CreditsDetailResultStatus = "success" | "failed" | "unknown";
 
 export type CreditsDetailRecord = {
   id: string;
   detail: string;
-  status: "earned" | "spent";
+  changeKind: CreditsDetailChangeKind;
+  resultStatus: CreditsDetailResultStatus;
   /** 展示用时间，如 2026-06-04 08:35:19 */
   occurredAt: string;
   /** 正数为获取，负数为消耗 */
@@ -34,9 +37,21 @@ export const formatCreditsDetailDelta = (delta: number): string => {
   return "0";
 };
 
-export const getCreditsDetailStatusLabel = (
-  status: CreditsDetailRecord["status"],
-): string => (status === "earned" ? "已获取" : "已消耗");
+export const getCreditsDetailChangeKindLabel = (
+  changeKind: CreditsDetailRecord["changeKind"],
+): string => (changeKind === "earned" ? "已获取" : "已消耗");
+
+export const getCreditsDetailResultStatusLabel = (
+  status: CreditsDetailResultStatus,
+): string => {
+  if (status === "success") {
+    return "成功";
+  }
+  if (status === "failed") {
+    return "失败";
+  }
+  return "未知";
+};
 
 /** 筛选值转为接口 `change_type`：全部 `null`，已获取 `1`，已消耗 `2` */
 export const creditsDetailFilterToChangeType = (
@@ -86,9 +101,9 @@ export const appendUniqueCreditsDetailRecords = (
   return next;
 };
 
-const resolveHbUserBillingInfoStatus = (
+const resolveHbUserBillingInfoChangeKind = (
   item: HbUserBillingInfoItem,
-): CreditsDetailRecord["status"] => {
+): CreditsDetailRecord["changeKind"] => {
   if (item.changeType === 2 || item.changeTypeName === "消耗") {
     return "spent";
   }
@@ -98,18 +113,31 @@ const resolveHbUserBillingInfoStatus = (
   return item.changeAmount < 0 ? "spent" : "earned";
 };
 
+const resolveHbUserBillingInfoResultStatus = (
+  item: HbUserBillingInfoItem,
+): CreditsDetailResultStatus => {
+  if (item.status === 1) {
+    return "success";
+  }
+  if (item.status === 0) {
+    return "failed";
+  }
+  return "unknown";
+};
+
 /** 将接口 `billing-info/list` 单条映射为弹窗展示记录 */
 export const mapHbUserBillingInfoItemToCreditsDetailRecord = (
   item: HbUserBillingInfoItem,
 ): CreditsDetailRecord => {
-  const status = resolveHbUserBillingInfoStatus(item);
+  const changeKind = resolveHbUserBillingInfoChangeKind(item);
   const points = Math.abs(item.changeAmountPoints);
   return {
     id: item.id,
     detail: item.text.trim() || item.changeTypeName,
-    status,
+    changeKind,
+    resultStatus: resolveHbUserBillingInfoResultStatus(item),
     occurredAt: item.createTime,
-    delta: status === "spent" ? -points : points,
+    delta: changeKind === "spent" ? -points : points,
   };
 };
 

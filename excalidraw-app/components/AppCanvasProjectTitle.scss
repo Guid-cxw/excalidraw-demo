@@ -30,6 +30,17 @@
     max-width: min(220px, 50vw);
   }
 
+  @media (max-width: 599px) {
+    .app-canvas-project-title {
+      --app-project-title-font-size: 0.875rem;
+      --app-project-title-pad-top: 0;
+      --app-project-title-pad-bottom: 0;
+      min-height: var(--lg-button-size, 2rem);
+      max-width: min(9rem, calc(100vw - 11.5rem));
+      margin-inline-start: 0.35rem;
+    }
+  }
+
   .app-canvas-project-title__button,
   .app-canvas-project-title__input[type="text"] {
     box-sizing: border-box;

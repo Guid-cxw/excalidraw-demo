@@ -2,7 +2,7 @@ import { buildV1AuthorizationHeaderValue } from "../lib/app/appClientUtils";
 import {
   isAppUserLoggedIn,
   normalizeAppV1UserBalance,
-  updateAppV1UserBalanceFromApiDecreaseOnly,
+  updateAppV1UserBalanceFromApi,
 } from "../lib/app/appUser";
 import {
   isV1UnauthorizedRedirectError,
@@ -185,6 +185,7 @@ export type ChatStreamNewApiData = {
   url: string;
   dataUrl: string;
   type: ChatStreamNewApiDataType;
+  skillsType?: number | null;
   balance?: number;
   balance_points?: number;
   conversationId: string;
@@ -247,7 +248,7 @@ export async function postChatStreamKjgnJson(
   });
   const json = await readV1JsonResponse<ChatStreamKjgnApiResponse>(res);
   assertV1ApiSuccess(res, json, "请求失败");
-  updateAppV1UserBalanceFromApiDecreaseOnly({
+  updateAppV1UserBalanceFromApi({
     balance: json.data.balance,
     balance_points: json.data.balance_points,
   });
@@ -356,6 +357,8 @@ export type ChatMouseLogHistoryItem = {
   size: string;
   quality: string;
   resolution: string;
+  time?: number | null;
+  skillsType?: number | null;
   model: string;
   /** 技能书名称；历史渲染时优先于 `model` 展示名 */
   skillsName?: string | null;
@@ -553,15 +556,36 @@ export async function deleteChatMouseLogHistory(
 // POST `/api/v1/hb/template/list_by_type` — 按类型拉取配置字典（画幅、清晰度、模型等）
 // ---------------------------------------------------------------------------
 
-/** 请求体：`type` 为字典编码（tpcc / spcc / qxd / sc / tpmx / spmx） */
+/** 请求体 `type` 允许的模型字典编码 */
+export const HB_TEMPLATE_MODEL_DICT_TYPES = ["tpmx", "spmx"] as const;
+
+export type HbTemplateModelDictType =
+  typeof HB_TEMPLATE_MODEL_DICT_TYPES[number];
+
+/** 模型项内关联的子字典编码（画幅 / 清晰度 / 时长） */
+export type HbTemplateEmbeddedDictType =
+  | "tpcc"
+  | "qxd"
+  | "spcc"
+  | "spqxd"
+  | "sc";
+
+/** 请求体：`type` 仅支持模型字典编码（`tpmx` / `spmx`） */
 export type HbTemplateListByTypeRequestBody = {
-  type: string;
+  type: HbTemplateModelDictType;
+};
+
+/** 模型项内关联的子字典条目（画幅 / 清晰度 / 时长） */
+export type HbTemplateModelDictOptionItem = {
+  id: string;
+  title: string;
+  type: HbTemplateEmbeddedDictType;
 };
 
 /**
  * 响应 `data.list` 单条。
- * - 画幅/清晰度等：`title` 为提交值，`copywriting` 为展示副文案
- * - 模型：`title` 为 `model` 字段值，`copywriting` 为展示名，`file_id` 为图标 URL
+ * - 仅返回模型字典：`title` 为 `model` 字段值，`copywriting` 为展示名，`file_id` 为图标 URL
+ * - 画幅 / 清晰度 / 时长从模型项内 `mx_*` 与 `mx_*_list` 派生
  */
 export type HbTemplateItem = {
   id: string;
@@ -571,10 +595,22 @@ export type HbTemplateItem = {
   update_time: string;
   title: string;
   copywriting: string;
-  type: string;
+  type: HbTemplateModelDictType;
   file_id: string | null;
+  px?: number | null;
   file_upload_count: number | null;
+  file_types?: string | null;
   file_exts: string | null;
+  mx_tpcc?: string | null;
+  mx_qxd?: string | null;
+  mx_spcc?: string | null;
+  mx_spqxd?: string | null;
+  mx_sc?: string | null;
+  mx_tpcc_list?: HbTemplateModelDictOptionItem[] | null;
+  mx_qxd_list?: HbTemplateModelDictOptionItem[] | null;
+  mx_spcc_list?: HbTemplateModelDictOptionItem[] | null;
+  mx_spqxd_list?: HbTemplateModelDictOptionItem[] | null;
+  mx_sc_list?: HbTemplateModelDictOptionItem[] | null;
 };
 
 /** JSON 响应（字典接口约定 `data` 必有） */
@@ -732,6 +768,7 @@ export type HbConfigListItem = {
   tpmx?: string | null;
   spmx?: string | null;
   qxd?: string | null;
+  spqxd?: string | null;
   cc?: string | null;
   sc?: string | null;
   fmtd?: string | null;
@@ -1228,24 +1265,27 @@ export type HbUserLoginRequestBody = {
   code: string;
 };
 
-export type HbUserLoginData = {
+type HbUserLoginProfile = {
+  phone: string;
+  apiKey: string | null;
+};
+
+export type HbUserLoginData = Partial<HbUserLoginProfile> & {
   access_token: string;
   refresh_token: string;
   token_type?: string;
-  phone?: string;
-};
-
-export type HbUserLoginApiResponse = {
-  success: boolean;
-  message: string;
-  data: HbUserLoginData | null;
 };
 
 export type HbUserLoginResult = {
   accessToken: string;
   refreshToken: string;
   tokenType: string;
-  phone: string;
+} & HbUserLoginProfile;
+
+export type HbUserLoginApiResponse = {
+  success: boolean;
+  message: string;
+  data: HbUserLoginData | null;
 };
 
 /** 手机号 + 验证码登录，返回 access/refresh token（以响应体 `success === true` 为成功） */
@@ -1264,20 +1304,18 @@ export async function loginWithSmsCode(
   });
   const json = await readV1JsonResponse<HbUserLoginApiResponse>(res);
   assertV1ApiSuccess(res, json, "登录失败");
-
   const accessToken = json.data?.access_token?.trim();
   const refreshToken = json.data?.refresh_token?.trim();
   if (!accessToken || !refreshToken) {
     throw new Error(json.message?.trim() || "登录失败：未返回 token");
   }
 
-  const phone = json.data?.phone?.trim() || body.phone.trim();
-
   return {
     accessToken,
     refreshToken,
     tokenType: json.data?.token_type?.trim() || "Bearer",
-    phone,
+    phone: json.data?.phone?.trim() || body.phone.trim(),
+    apiKey: json.data?.apiKey?.trim() || null,
   };
 }
 
@@ -1455,6 +1493,8 @@ export type HbUserBillingInfoItem = {
   /** 1=获取，2=消耗（与 `changeTypeName` 对应） */
   changeType: number;
   changeTypeName: string;
+  /** 1=成功，0=失败 */
+  status?: number | null;
   changeAmount: number;
   accountBalance?: number;
   changeAmountPoints: number;

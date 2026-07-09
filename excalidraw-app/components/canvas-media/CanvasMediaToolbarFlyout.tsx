@@ -6,6 +6,8 @@ import { TOOLBAR_HOVER_FLYOUT_SIDE_OFFSET } from "@excalidraw/excalidraw/compone
 import { ToolButton } from "@excalidraw/excalidraw/components/ToolButton";
 import { dismissInstantTooltip } from "@excalidraw/excalidraw/components/Tooltip";
 import { useAppStateValue } from "@excalidraw/excalidraw/hooks/useAppStateValue";
+import { usePreferToolbarTapFlyout } from "@excalidraw/excalidraw/hooks/usePreferToolbarTapFlyout";
+import { useDismissTapFlyoutOnOutsidePointerDown } from "@excalidraw/excalidraw/hooks/useDismissTapFlyoutOnOutsidePointerDown";
 import { HoverCard } from "radix-ui";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 
@@ -47,8 +49,10 @@ export const CanvasMediaToolbarFlyout: React.FC<{
   excalidrawAPI: ExcalidrawImperativeAPI | null;
 }> = ({ excalidrawAPI }) => {
   const { container } = useExcalidrawContainer();
+  const preferTapFlyout = usePreferToolbarTapFlyout();
   const activeToolType = useAppStateValue("activeTool").type;
   const videoInputRef = useRef<HTMLInputElement>(null);
+  const triggerRef = useRef<HTMLDivElement>(null);
   const [videoBusy, setVideoBusy] = useState(false);
   const [open, setOpen] = useState(false);
   const closeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(
@@ -71,20 +75,38 @@ export const CanvasMediaToolbarFlyout: React.FC<{
     }
   }, []);
 
-  const hoverZoneProps = {
-    onPointerEnter: () => {
-      dismissInstantTooltip();
-      clearCloseTimer();
-      setOpen(true);
-    },
-    onPointerLeave: () => {
-      clearCloseTimer();
-      closeTimerRef.current = setTimeout(() => {
-        setOpen(false);
-        closeTimerRef.current = undefined;
-      }, HOVER_CLOSE_DELAY_MS);
-    },
-  };
+  const hoverZoneProps = preferTapFlyout
+    ? {}
+    : {
+        onPointerEnter: () => {
+          dismissInstantTooltip();
+          clearCloseTimer();
+          setOpen(true);
+        },
+        onPointerLeave: () => {
+          clearCloseTimer();
+          closeTimerRef.current = setTimeout(() => {
+            setOpen(false);
+            closeTimerRef.current = undefined;
+          }, HOVER_CLOSE_DELAY_MS);
+        },
+      };
+
+  const toggleFlyout = useCallback(() => {
+    setOpen((isOpen) => !isOpen);
+  }, []);
+
+  const closeFlyout = useCallback(() => {
+    setOpen(false);
+  }, []);
+
+  useDismissTapFlyoutOnOutsidePointerDown({
+    enabled: preferTapFlyout,
+    isOpen: open,
+    onClose: closeFlyout,
+    triggerRef,
+    contentSelector: ".ShapesToolbarFlyout-content",
+  });
 
   const insertImage = useCallback(() => {
     if (!excalidrawAPI || excalidrawAPI.isDestroyed) {
@@ -104,11 +126,14 @@ export const CanvasMediaToolbarFlyout: React.FC<{
     (kind: MediaKind) => {
       if (kind === "image") {
         insertImage();
-        return;
+      } else {
+        openVideoPicker();
       }
-      openVideoPicker();
+      if (preferTapFlyout) {
+        closeFlyout();
+      }
     },
-    [insertImage, openVideoPicker],
+    [insertImage, openVideoPicker, preferTapFlyout, closeFlyout],
   );
 
   const handleVideoFileChange = useCallback(
@@ -140,11 +165,25 @@ export const CanvasMediaToolbarFlyout: React.FC<{
         tabIndex={-1}
         onChange={(event) => void handleVideoFileChange(event)}
       />
-      <HoverCard.Root open={open} openDelay={0} closeDelay={0}>
+      <HoverCard.Root
+        open={open}
+        onOpenChange={preferTapFlyout ? setOpen : undefined}
+        openDelay={0}
+        closeDelay={0}
+      >
         <HoverCard.Trigger asChild>
           <div
+            ref={triggerRef}
             className="ShapesToolbarFlyout__trigger-wrap"
             {...hoverZoneProps}
+            onClick={
+              preferTapFlyout
+                ? (event) => {
+                    event.stopPropagation();
+                    toggleFlyout();
+                  }
+                : undefined
+            }
           >
             <div
               className="ToolIcon ToolIcon_type_button ToolIcon_size_medium ToolIcon_type_button--show Shape"

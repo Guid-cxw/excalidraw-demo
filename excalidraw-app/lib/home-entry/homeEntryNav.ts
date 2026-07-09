@@ -30,7 +30,7 @@ export const redirectToHomeEntry = (opts?: { force?: boolean }): void => {
   if (!opts?.force && !confirmLeaveCanvasWhileGenerating()) {
     return;
   }
-  const base = import.meta.env.BASE_URL ?? "/qh/";
+  const base = import.meta.env.BASE_URL || "/";
   const path = base.endsWith("/") ? `${base}home` : `${base}/home`;
   window.location.replace(`${window.location.origin}${path}`);
 };

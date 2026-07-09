@@ -26,16 +26,34 @@ export const getInspirationColumnCount = (containerWidth: number): number => {
   return 5;
 };
 
-/** 按列轮询分配，形成瀑布流（避免 CSS column-count 宽度塌缩） */
+/** 按当前列高贪心分配，避免高图集中到同一列导致瀑布流失衡 */
 export const distributeInspirationItems = <T>(
   items: readonly T[],
   columnCount: number,
+  getItemHeight?: (item: T, index: number) => number,
 ): T[][] => {
   const count = Math.max(1, columnCount);
   const columns: T[][] = Array.from({ length: count }, () => []);
+  const columnHeights = Array.from({ length: count }, () => 0);
+
   items.forEach((item, index) => {
-    columns[index % count]!.push(item);
+    let targetColumn = 0;
+    for (let i = 1; i < count; i += 1) {
+      if (columnHeights[i]! < columnHeights[targetColumn]!) {
+        targetColumn = i;
+      }
+    }
+
+    const measuredHeight = getItemHeight?.(item, index) ?? 1;
+    const normalizedHeight =
+      Number.isFinite(measuredHeight) && measuredHeight > 0
+        ? measuredHeight
+        : 1;
+
+    columns[targetColumn]!.push(item);
+    columnHeights[targetColumn]! += normalizedHeight;
   });
+
   return columns;
 };
 

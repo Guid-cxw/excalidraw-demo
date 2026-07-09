@@ -336,7 +336,11 @@ export default function LibraryMenuItems({
           <div
             className="library-menu-items-container__header__hint"
             style={{ cursor: "pointer" }}
-            onPointerDown={(e) => e.preventDefault()}
+            onMouseDown={(e) => {
+              if (e.cancelable) {
+                e.preventDefault();
+              }
+            }}
             onClick={(event) => {
               setSearchInputValue("");
             }}
@@ -363,7 +367,11 @@ export default function LibraryMenuItems({
             {t("library.search.noResults")}
           </div>
           <Button
-            onPointerDown={(e) => e.preventDefault()}
+            onMouseDown={(e) => {
+              if (e.cancelable) {
+                e.preventDefault();
+              }
+            }}
             onSelect={() => {
               setSearchInputValue("");
             }}

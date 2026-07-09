@@ -5,7 +5,7 @@ import { mediaTypeForSkillModel } from "../app/hbTemplateDictionaries";
 
 import {
   formatDesignAssistantCnDate,
-  modelTitleFromGenerationOptions,
+  resolveAssistantHistoryModelLabel,
 } from "./designAssistantFormat";
 import {
   type AssistantViewState,
@@ -13,6 +13,7 @@ import {
   GENERATION_FAILURE_MESSAGE,
   buildUserMessageSegmentsFromHistoryQuestion,
 } from "./generationOptions";
+import type { ChatTurnModelMeta } from "./chatTurnModelMeta";
 
 import type { ChatMouseLogHistoryDetailItem } from "../../api/v1";
 
@@ -58,10 +59,20 @@ export function chatTurnFromHistoryDetailItem(
   };
   const model = row.model;
   const mediaType = mediaTypeForSkillModel(model);
-  const modelLabel = modelTitleFromGenerationOptions(model, row.skillsName);
+  const modelLabel = resolveAssistantHistoryModelLabel(model, {
+    skillsName: row.skillsName,
+    skillsType: row.skillsType,
+  });
   const dateLabel = formatHistoryRowDateLabel(row.create_time);
   const generated = row.generated_file;
   const viewPath = generated?.viewPath?.trim() ?? "";
+  const modelMeta: ChatTurnModelMeta = {
+    mediaType,
+    skillsType: row.skillsType,
+    size: row.size?.trim(),
+    resolution: row.resolution?.trim(),
+    durationSeconds: row.time,
+  };
 
   const assistant: AssistantViewState = isHistoryMarkdownTextRow(row)
     ? {
@@ -104,5 +115,6 @@ export function chatTurnFromHistoryDetailItem(
     assistant,
     imageAspect: row.size?.trim(),
     mediaType,
+    modelMeta,
   };
 }

@@ -7,6 +7,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
 import {
   isDesignAssistantGeneratingPlaceholderElement,
+  readDesignAssistantGeneratingPlaceholderLabel,
   viewportAxisAlignedBoundsFromSceneAabb,
 } from "../../../lib";
 
@@ -18,12 +19,12 @@ type GeneratingStatusLayout = {
   top: number;
   width: number;
   height: number;
+  label: string;
   labelFontPx: number;
   labelOffsetYPx: number;
 };
 
-/** 「生成中」三字 + letter-spacing 0.1em 约占宽度（em），略留边距 */
-const GENERATING_LABEL_WIDTH_EM = 3.25;
+const DEFAULT_GENERATING_LABEL = "生成中";
 /** 与占位 SVG `minEdge × 0.066` 一致 */
 const GENERATING_LABEL_SIZE_RATIO = 0.066;
 /** 正常倍率下绝对字号上限（原 28 在缩小画布时相对占位过大） */
@@ -76,10 +77,12 @@ function computeGeneratingLabelMetrics(
   width: number,
   height: number,
   zoom: number,
+  label: string,
 ): { labelFontPx: number; labelOffsetYPx: number } {
   const minEdge = Math.min(width, height);
   const longEdge = Math.max(width, height);
-  const maxByWidth = Math.floor(width / GENERATING_LABEL_WIDTH_EM);
+  const labelWidthEm = Math.max(1, Array.from(label).length * 1.08);
+  const maxByWidth = Math.floor(width / labelWidthEm);
   if (maxByWidth < 1) {
     return { labelFontPx: 0, labelOffsetYPx: Math.round(longEdge * 0.038) };
   }
@@ -116,12 +119,16 @@ function computeGeneratingStatusLayouts(
     if (!isDesignAssistantGeneratingPlaceholderElement(el)) {
       continue;
     }
+    const label =
+      readDesignAssistantGeneratingPlaceholderLabel(el.customData) ||
+      DEFAULT_GENERATING_LABEL;
     const [x1, y1, x2, y2] = getElementBounds(el, elementsMap);
     const mask = viewportAxisAlignedBoundsFromSceneAabb(appState, x1, y1, x2, y2);
     const { labelFontPx, labelOffsetYPx } = computeGeneratingLabelMetrics(
       mask.width,
       mask.height,
       appState.zoom.value,
+      label,
     );
 
     layouts.push({
@@ -130,6 +137,7 @@ function computeGeneratingStatusLayouts(
       top: mask.top,
       width: mask.width,
       height: mask.height,
+      label,
       labelFontPx,
       labelOffsetYPx,
     });
@@ -150,6 +158,7 @@ function generatingStatusLayoutsEqual(
     const right = b[i]!;
     if (
       left.elementId !== right.elementId ||
+      left.label !== right.label ||
       left.left !== right.left ||
       left.top !== right.top ||
       left.width !== right.width ||
@@ -223,7 +232,7 @@ export const DesignAssistantCanvasGeneratingStatusOverlay: React.FC<{
               transform: `translateY(-${layout.labelOffsetYPx}px)`,
             }}
           >
-            {layout.labelFontPx > 0 ? "生成中" : null}
+            {layout.labelFontPx > 0 ? layout.label : null}
           </span>
         </div>
       ))}

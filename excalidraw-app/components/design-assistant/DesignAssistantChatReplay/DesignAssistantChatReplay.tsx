@@ -1,4 +1,4 @@
-import { KEYS, viewportCoordsToSceneCoords } from "@excalidraw/common";
+import { viewportCoordsToSceneCoords } from "@excalidraw/common";
 import clsx from "clsx";
 import React, {
   useCallback,
@@ -8,7 +8,6 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { createPortal } from "react-dom";
 
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import { copyTextToSystemClipboard } from "@excalidraw/excalidraw/clipboard";
@@ -17,6 +16,7 @@ import {
   attachInlineImageChipHoverPreview,
   detachInlineImageChipHoverPreview,
   downloadUrlAsFile,
+  filenameWithMimeExtension,
   insertDesignAssistantImageFromApiDataUrlAtScene,
   markdownToHtml,
   showAppToast,
@@ -32,11 +32,10 @@ import type {
   UserMessageSegment,
 } from "../../../lib";
 import type { ModelPreferenceTab } from "../../../lib/app/hbTemplateDictionaries";
-import {
-  DownloadImageIcon,
-  ModelMetaEyeIcon,
-  UserMessageCopyIcon,
-} from "../../icons";
+import type { ChatTurnModelMeta } from "../../../lib/design-assistant/chatTurnModelMeta";
+import { DownloadImageIcon, UserMessageCopyIcon } from "../../icons";
+import { AssistantImageLightbox } from "../AssistantImageLightbox";
+import { AssistantModelMeta } from "./AssistantModelMeta";
 
 import "../DesignAssistantDialog/DesignAssistantDialog.scss";
 
@@ -124,53 +123,6 @@ function inferFilenameFromUrl(
   const safe = fallbackBase.replace(/[^\w\u4e00-\u9fa5-]+/g, "_").slice(0, 60);
   const ext = defaultExt.startsWith(".") ? defaultExt : `.${defaultExt}`;
   return `${safe || "excalidraw-design"}-${Date.now()}${ext}`;
-}
-
-function AssistantImageLightbox({
-  imageUrl,
-  onClose,
-}: {
-  imageUrl: string;
-  onClose: () => void;
-}) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === KEYS.ESCAPE) {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    document.addEventListener("keydown", onKey, { capture: true });
-    return () =>
-      document.removeEventListener("keydown", onKey, { capture: true });
-  }, [onClose]);
-
-  return createPortal(
-    <div
-      className="design-assistant__image-lightbox-backdrop"
-      role="presentation"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          onClose();
-        }
-      }}
-    >
-      <div
-        className="design-assistant__image-lightbox-panel"
-        role="dialog"
-        aria-modal="true"
-        aria-label="图片预览"
-      >
-        <img
-          className="design-assistant__image-lightbox-img"
-          src={imageUrl}
-          alt=""
-        />
-      </div>
-    </div>,
-    document.body,
-  );
 }
 
 function AssistantGeneratedVideo({
@@ -458,7 +410,7 @@ function AssistantGeneratedImage({
     }
   }, [imageUrl]);
 
-  const downloadFromLoadedImage = useCallback((): boolean => {
+  const downloadFromLoadedImage = useCallback(async (): Promise<boolean> => {
     const img = imgRef.current;
     if (!img || img.naturalWidth < 1 || img.naturalHeight < 1) {
       return false;
@@ -472,10 +424,18 @@ function AssistantGeneratedImage({
         return false;
       }
       ctx.drawImage(img, 0, 0);
-      const outName = filename.includes(".")
-        ? filename.replace(/\.[^.]+$/, ".png")
-        : `${filename}.png`;
-      triggerAnchorDownload(canvas.toDataURL("image/png"), outName);
+      const blob = await new Promise<Blob | null>((resolve) => {
+        canvas.toBlob(resolve, "image/png");
+      });
+      if (!blob) {
+        return false;
+      }
+      const objectUrl = URL.createObjectURL(blob);
+      triggerAnchorDownload(
+        objectUrl,
+        filenameWithMimeExtension(filename, blob.type),
+      );
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000);
       return true;
     } catch {
       return false;
@@ -490,12 +450,15 @@ function AssistantGeneratedImage({
         tryDownloadDesignAssistantApiDataUrl(
           canvasApiDataUrlRef.current,
           filename,
-        ) ||
-        downloadFromLoadedImage()
+        )
       ) {
         return;
       }
-      void downloadUrlAsFile(imageUrl, filename).then((ok) => {
+      void downloadFromLoadedImage().then(async (downloadedFromCanvas) => {
+        if (downloadedFromCanvas) {
+          return;
+        }
+        const ok = await downloadUrlAsFile(imageUrl, filename);
         if (ok) {
           return;
         }
@@ -943,11 +906,13 @@ function AssistantReplyBlock({
   state,
   mediaType,
   imageAspect,
+  modelMeta,
   excalidrawAPI,
 }: {
   state: AssistantViewState;
   mediaType: ModelPreferenceTab;
   imageAspect: string;
+  modelMeta?: ChatTurnModelMeta;
   excalidrawAPI: ExcalidrawImperativeAPI | null;
 }) {
   const ratioStyle = aspectRatioStyleFromSize(imageAspect);
@@ -1008,10 +973,10 @@ function AssistantReplyBlock({
 
           {state.phase === "complete" ? (
             <div className="design-assistant__assistant-media-block">
-              <div className="design-assistant__assistant-model">
-                <ModelMetaEyeIcon />
-                <span>{state.modelLabel}</span>
-              </div>
+              <AssistantModelMeta
+                modelLabel={state.modelLabel}
+                modelMeta={modelMeta}
+              />
               {state.text02 ? (
                 <h3 className="design-assistant__assistant-title">
                   {state.text02}
@@ -1060,6 +1025,7 @@ export const DesignAssistantChatTurnRow: React.FC<
       state={turn.assistant}
       mediaType={turn.mediaType}
       imageAspect={turn.imageAspect}
+      modelMeta={turn.modelMeta}
       excalidrawAPI={excalidrawAPI}
     />
   </div>

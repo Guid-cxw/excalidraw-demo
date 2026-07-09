@@ -47,27 +47,19 @@ export function setAppV1UserBalanceInSession(
   );
 }
 
-export function updateAppV1UserBalanceFromApiDecreaseOnly(data: {
+export function updateAppV1UserBalanceFromApi(data: {
   balance?: unknown;
   balance_points?: unknown;
 }): void {
   const nextBalancePoints = normalizeAppV1UserBalance(data.balance_points);
-  if (nextBalancePoints === null) {
+  const nextBalanceAmount = normalizeAppV1UserBalance(data.balance);
+  if (nextBalancePoints === null && nextBalanceAmount === null) {
     return;
   }
 
   const currentBalance = readAppV1UserBalanceFromSession();
-  const currentBalancePoints = currentBalance?.balancePoints ?? null;
-  if (
-    currentBalancePoints === null ||
-    currentBalancePoints <= nextBalancePoints
-  ) {
-    return;
-  }
-
-  const nextBalanceAmount = normalizeAppV1UserBalance(data.balance);
   setAppV1UserBalanceInSession({
-    balancePoints: nextBalancePoints,
+    balancePoints: nextBalancePoints ?? currentBalance?.balancePoints ?? null,
     balanceAmount: nextBalanceAmount ?? currentBalance?.balanceAmount ?? null,
   });
 }

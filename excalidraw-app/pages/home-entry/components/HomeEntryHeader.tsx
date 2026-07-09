@@ -1,11 +1,19 @@
-import React from "react";
+import React, { useCallback } from "react";
 import { Link } from "react-router-dom";
+
+import { requestOpenHomeLoginDialog } from "../../../lib";
 
 import { HomeEntryCreditsBadge } from "./HomeEntryCreditsBadge";
 import { HomeLoginPromoCard } from "./HomeLoginPromoCard";
+import { useAppUserLoggedIn } from "../hooks/useAppUserLoggedIn";
 
 /** 固定于视口顶部的品牌顶栏（左品牌、右积分徽章 / 登录推广） */
 export const HomeEntryHeader: React.FC = () => {
+  const isLoggedIn = useAppUserLoggedIn();
+  const onLoginClick = useCallback(() => {
+    requestOpenHomeLoginDialog();
+  }, []);
+
   return (
     <header className="home-entry-header">
       <Link
@@ -25,6 +33,15 @@ export const HomeEntryHeader: React.FC = () => {
       </Link>
       <div className="home-entry-header__end">
         <HomeEntryCreditsBadge />
+        {!isLoggedIn ? (
+          <button
+            type="button"
+            className="home-entry-header__login-button"
+            onClick={onLoginClick}
+          >
+            登录
+          </button>
+        ) : null}
         <HomeLoginPromoCard />
       </div>
     </header>

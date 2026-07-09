@@ -8,7 +8,10 @@ import {
   sendUserSmsCode,
 } from "../../../api/v1";
 import { showAppToast } from "../../../lib/app/appToast";
-import { writeAppV1AuthTokenToLocalStorage } from "../../../lib/app/appClientUtils";
+import {
+  writeAppV1ApiKeyToLocalStorage,
+  writeAppV1AuthTokenToLocalStorage,
+} from "../../../lib/app/appClientUtils";
 import {
   HOME_LOGIN_DIALOG_OPEN_EVENT,
   consumeHomeLoginDialogAfterAuthLoss,
@@ -165,6 +168,7 @@ export const HomeLoginDialog: React.FC = () => {
           refreshToken,
           tokenType,
           phone: profilePhone,
+          apiKey,
         } = await loginWithSmsCode({
           phone: normalizedPhone,
           code: normalizedCode,
@@ -175,6 +179,7 @@ export const HomeLoginDialog: React.FC = () => {
           profilePhone,
           refreshToken,
         );
+        writeAppV1ApiKeyToLocalStorage(apiKey ?? "");
         scheduledReload = true;
         scheduleReloadAfterLoginSuccess();
       } catch (error) {

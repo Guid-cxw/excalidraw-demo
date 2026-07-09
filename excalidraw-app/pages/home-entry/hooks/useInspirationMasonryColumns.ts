@@ -5,7 +5,10 @@ import {
   getInspirationColumnCount,
 } from "../../../lib";
 
-export const useInspirationMasonryColumns = <T>(items: readonly T[]) => {
+export const useInspirationMasonryColumns = <T>(
+  items: readonly T[],
+  getItemHeight?: (item: T, index: number) => number,
+) => {
   const gridRef = useRef<HTMLDivElement>(null);
   const [columnCount, setColumnCount] = useState(5);
 
@@ -31,8 +34,8 @@ export const useInspirationMasonryColumns = <T>(items: readonly T[]) => {
   }, []);
 
   const columns = useMemo(
-    () => distributeInspirationItems(items, columnCount),
-    [items, columnCount],
+    () => distributeInspirationItems(items, columnCount, getItemHeight),
+    [items, columnCount, getItemHeight],
   );
 
   return { gridRef, columns };

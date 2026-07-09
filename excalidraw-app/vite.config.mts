@@ -13,12 +13,12 @@ export default defineConfig(({ mode }) => {
   const envVars = loadEnv(mode, `../`);
   // https://vitejs.dev/config/
   return {
-    base: "/qh/",
+    base: "/",
     server: {
       host: true,
       port: Number(envVars.VITE_APP_PORT || 3000),
       // 开发启动时打开入口页
-      open: "/qh/home",
+      open: "/",
       proxy: {
         "/art": {
           target: envVars.VITE_APP_API_PROXY,
@@ -89,6 +89,13 @@ export default defineConfig(({ mode }) => {
           replacement: path.resolve(
             __dirname,
             "../packages/fractional-indexing/src/index.ts",
+          ),
+        },
+        {
+          find: /^@excalidraw\/laser-pointer$/,
+          replacement: path.resolve(
+            __dirname,
+            "../packages/laser-pointer/src/index.ts",
           ),
         },
       ],

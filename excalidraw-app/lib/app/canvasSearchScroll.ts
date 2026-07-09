@@ -1,7 +1,4 @@
-import {
-  getElementBounds,
-  makeNextSelectedElementIds,
-} from "@excalidraw/element";
+import { makeNextSelectedElementIds } from "@excalidraw/element";
 
 import type { Component } from "react";
 
@@ -10,7 +7,6 @@ import type {
   AppState,
 } from "@excalidraw/excalidraw/types";
 import type { SearchMatchItem } from "@excalidraw/excalidraw/components/SearchMenu";
-import { centerScrollOn } from "@excalidraw/excalidraw/scene/scroll";
 
 import { getDesignAssistantPanelInsetPx } from "../design-assistant/designAssistantPanelHooks";
 
@@ -21,8 +17,10 @@ type SetAppState = Component<any, AppState>["setState"];
 /** 查找侧栏靠左 + 设计助手靠右时的可见画布 insets（修正库内默认按右侧栏计算的偏移） */
 export function getCanvasSearchScrollOffsets(
   app: AppClassProperties,
-): ReturnType<AppClassProperties["getEditorUIOffsets"]> {
-  const base = app.getEditorUIOffsets();
+): ReturnType<AppClassProperties["getViewportOffsets"]> {
+  const base = app.getViewportOffsets({
+    padding: CANVAS_SEARCH_SCROLL_PADDING,
+  });
   const container = app.excalidrawContainerValue?.container;
 
   if (!container) {
@@ -74,23 +72,7 @@ export function getCanvasSearchScrollOffsets(
   };
 }
 
-function computeHorizontalScrollX(
-  state: Pick<AppState, "width" | "height" | "zoom">,
-  centerX: number,
-  offsets: ReturnType<typeof getCanvasSearchScrollOffsets>,
-): number {
-  return centerScrollOn({
-    scenePoint: { x: centerX, y: 0 },
-    viewportDimensions: {
-      width: state.width,
-      height: state.height,
-    },
-    zoom: state.zoom,
-    offsets,
-  }).scrollX;
-}
-
-/** 查找命中图片/视频：保持 zoom 不变，仅在可见画布区域水平居中。 */
+/** 查找命中图片/视频：保持 zoom 不变，在可见画布区域（扣除侧栏/设计助手）居中。 */
 export function scrollCanvasSearchMatchIntoView(
   app: AppClassProperties,
   setAppState: SetAppState,
@@ -98,11 +80,6 @@ export function scrollCanvasSearchMatchIntoView(
 ) {
   const element = app.scene.getElement(match.element.id) ?? match.element;
   const offsets = getCanvasSearchScrollOffsets(app);
-  const [x1, , x2] = getElementBounds(
-    element,
-    app.scene.getNonDeletedElementsMap(),
-  );
-  const centerX = (x1 + x2) / 2;
 
   setAppState((state) => ({
     selectedElementIds: makeNextSelectedElementIds(
@@ -111,6 +88,14 @@ export function scrollCanvasSearchMatchIntoView(
     ),
     selectedGroupIds: {},
     activeEmbeddable: null,
-    scrollX: computeHorizontalScrollX(state, centerX, offsets),
   }));
+
+  requestAnimationFrame(() => {
+    app.setViewport({
+      target: element,
+      fit: "none",
+      animation: { duration: 300 },
+      offsets,
+    });
+  });
 }

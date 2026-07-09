@@ -24,6 +24,7 @@ export {
 export {
   SkillBookPopoverWrap,
   type SkillBookPopoverAnchor,
+  type SkillBookPopoverPlacement,
   type SkillBookPopoverWrapProps,
 } from "./SkillBookPopover";
 export { useCloseOnPointerDownOutside } from "./useCloseOnPointerDownOutside";

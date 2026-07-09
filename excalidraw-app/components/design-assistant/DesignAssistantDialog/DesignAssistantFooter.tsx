@@ -32,7 +32,7 @@ import {
 import {
   isSupportedCanvasVideoUploadFile,
   resolveHbProjectIdForApi,
-  updateAppV1UserBalanceFromApiDecreaseOnly,
+  updateAppV1UserBalanceFromApi,
 } from "../../../lib";
 import {
   buildCanvasMdSkillTextSceneFrame,
@@ -44,16 +44,16 @@ import {
   resolveDesignAssistantStreamReplaceOptions,
 } from "../../../lib";
 
-import { useAtomValue } from "../../../app-jotai";
 import {
   activeGenerationSize,
   buildChatStreamNewRequestBody,
-  chatDurationOptionsAtom,
-  chatResolutionOptionsAtom,
   modelPreferenceKindLabel,
+  normalizeGenerationOptionsForActiveModel,
   patchGenerationSizeForMediaType,
   useChatAspectRatioOptionsForMediaType,
+  useChatDurationOptionsForMediaType,
   useChatModelPreferenceSections,
+  useChatResolutionOptionsForMediaType,
   useChatSkillsForMediaType,
   useHbSkillBookItems,
   type ModelPreferenceTab,
@@ -79,6 +79,7 @@ import {
 import {
   formatDesignAssistantCnDate,
   modelTitleFromGenerationOptions,
+  resolveAssistantReplyModelLabel,
 } from "../../../lib";
 import {
   ChatModelSkillIcon,
@@ -90,10 +91,8 @@ import {
 } from "../../composer";
 import {
   AspectRatioShapeIcon,
-  AspectRatioToolIcon,
-  DurationToolIcon,
+  GenerationConfigToolIcon,
   PaperclipIcon,
-  ResolutionToolIcon,
   SendIcon,
   SkillBookIcon,
   ToolbarChevronDownIcon,
@@ -126,7 +125,6 @@ import {
   buildGhostCanvasImageChip,
   buildGhostCanvasMdChip,
   buildSolidCanvasMdChip,
-  buildReadyInlineImageChipEl,
   canInsertComposerInlineImageChip,
   canInsertComposerGhostImageChip,
   canInsertComposerMdChip,
@@ -150,17 +148,18 @@ import {
   COMPOSER_CARET_TAIL_CLASS,
   COMPOSER_MAX_TEXT_LENGTH,
   createComposerCaretTailElement,
+  ensureComposerCaretTailAfterChip,
   getComposerDraftText,
   insertComposerAttachmentChip,
   insertComposerMdChip,
   insertComposerSegmentsAtSavedRange,
   insertComposerSegmentsIntoEmptyComposer,
-  normalizeComposerChipsBeforeText,
   normalizeComposerTextWhenEmpty,
   parseComposerSegmentsFromClipboardData,
   readComposerChipMediaType,
   shouldShowComposerPlaceholder,
   truncateTextToComposerRemainingCapacity,
+  userMessageSegmentsToPlainCopyText,
   removeComposerGhostImageChips,
   removeComposerGhostMdChips,
   removeInlineImagePreview,
@@ -172,12 +171,131 @@ import {
   isSupportedImageAttachmentFile,
   fileExtsAllowImage,
   fileExtsAllowVideo,
+  inferAttachmentMediaTypeFromFile,
   filterComposerSegmentsForAttachmentRules,
   hasComposerSegmentsContent,
-  type ComposerAttachmentKind,
+  isComposerSelectionValid,
+  type ComposerAttachmentMediaType,
 } from "../../../lib";
 
 const COMPOSER_PLACEHOLDER = "请输入你的设计需求";
+
+const TEXT_ONLY_COMPOSER_INPUT_TYPES = new Set([
+  "insertText",
+  "insertCompositionText",
+  "insertReplacementText",
+  "insertLineBreak",
+  "insertParagraph",
+  "deleteContentBackward",
+  "deleteContentForward",
+  "deleteWordBackward",
+  "deleteWordForward",
+  "deleteSoftLineBackward",
+  "deleteSoftLineForward",
+  "deleteHardLineBackward",
+  "deleteHardLineForward",
+]);
+
+function isTextOnlyComposerInput(event: React.FormEvent<HTMLDivElement>) {
+  const inputType = (event.nativeEvent as InputEvent).inputType;
+  return (
+    TEXT_ONLY_COMPOSER_INPUT_TYPES.has(inputType) ||
+    inputType.startsWith("delete")
+  );
+}
+
+function cloneComposerSelectionRange(
+  composer: HTMLElement,
+  mutatingNode?: Node,
+): Range | null {
+  const sel = window.getSelection();
+  if (!sel?.rangeCount) {
+    return null;
+  }
+  const range = sel.getRangeAt(0);
+  if (
+    !composer.contains(range.commonAncestorContainer) ||
+    !composer.contains(range.startContainer) ||
+    !composer.contains(range.endContainer)
+  ) {
+    return null;
+  }
+  if (
+    mutatingNode &&
+    (mutatingNode.contains(range.startContainer) ||
+      mutatingNode.contains(range.endContainer))
+  ) {
+    return null;
+  }
+  return range.cloneRange();
+}
+
+function shouldRestoreComposerSelectionAfterChipMutation(
+  range: Range | null,
+  isComposing: boolean,
+): boolean {
+  return !!range && (isComposing || !range.collapsed);
+}
+
+function restoreComposerSelectionRange(
+  composer: HTMLElement,
+  savedRangeRef: React.MutableRefObject<Range | null>,
+  range: Range | null,
+): boolean {
+  if (
+    !range ||
+    !range.startContainer.isConnected ||
+    !range.endContainer.isConnected ||
+    !composer.contains(range.commonAncestorContainer) ||
+    !composer.contains(range.startContainer) ||
+    !composer.contains(range.endContainer)
+  ) {
+    return false;
+  }
+
+  const sel = window.getSelection();
+  if (!sel) {
+    return false;
+  }
+
+  composer.focus({ preventScroll: true });
+  sel.removeAllRanges();
+  sel.addRange(range);
+  savedRangeRef.current = range.cloneRange();
+  return true;
+}
+
+function restoreComposerDraftTextIfCleared(
+  composer: HTMLElement,
+  savedRangeRef: React.MutableRefObject<Range | null>,
+  draftTextBeforeMutation: string,
+): boolean {
+  if (!draftTextBeforeMutation || getComposerDraftText(composer).length > 0) {
+    return false;
+  }
+
+  const hadFocus = document.activeElement === composer;
+  const imageChips = listComposerInlineImageChips(composer);
+  const mdChips = listComposerInlineMdChips(composer);
+
+  composer.replaceChildren();
+  for (const chip of imageChips) {
+    composer.appendChild(chip);
+  }
+  for (const chip of mdChips) {
+    composer.appendChild(chip);
+  }
+  composer.appendChild(document.createTextNode(draftTextBeforeMutation));
+  const tail = createComposerCaretTailElement();
+  composer.appendChild(tail);
+
+  if (hadFocus) {
+    composer.focus({ preventScroll: true });
+    focusCaretInTail(tail, savedRangeRef);
+  }
+
+  return true;
+}
 
 function resolveUserQuoteMdForSend(
   composer: HTMLElement,
@@ -216,7 +334,7 @@ export type DesignAssistantFooterHandle = {
   consumeEscape: () => boolean;
   /** 将提示词写入底部输入框并聚焦 */
   setComposerPrompt: (text: string) => void;
-  /** 欢迎卡片点击：同步提示词与模型/清晰度/画幅配置 */
+  /** 欢迎卡片点击：同步提示词与模型/清晰度/尺寸配置 */
   applyWelcomeCardConfig: (config: WelcomeCardApplyConfig) => void;
   /** 首页带入：按输入区 DOM 顺序还原文本、附件与 MD 胶囊 */
   applyInitialHomeComposer: (params: {
@@ -285,6 +403,164 @@ export const DesignAssistantFooter = forwardRef<
     const [composerSession, setComposerSession] = useState(0);
     const composerRef = useRef<HTMLDivElement | null>(null);
     const savedComposerRangeRef = useRef<Range | null>(null);
+    const lockedComposerScrollTopRef = useRef<number | null>(null);
+    const skipComposerCaretScrollRef = useRef(false);
+    const composerScrollReviewModeRef = useRef(false);
+    const composerPointerDownInScrollbarRef = useRef(false);
+    const composerInlineImageChipCountRef = useRef(0);
+    const composerAttachmentRefsRef = useRef({
+      image: generationOptions.image,
+      user_upload_file_ids: generationOptions.user_upload_file_ids,
+    });
+
+    useEffect(() => {
+      composerAttachmentRefsRef.current = {
+        image: generationOptions.image,
+        user_upload_file_ids: generationOptions.user_upload_file_ids,
+      };
+    }, [generationOptions.image, generationOptions.user_upload_file_ids]);
+
+    const restoreLockedComposerScrollTop = useCallback(() => {
+      const composer = composerRef.current;
+      const lockedScrollTop = lockedComposerScrollTopRef.current;
+      if (!isSending || !composer || lockedScrollTop == null) {
+        return;
+      }
+      const maxScrollTop = Math.max(
+        0,
+        composer.scrollHeight - composer.clientHeight,
+      );
+      composer.scrollTop = Math.min(lockedScrollTop, maxScrollTop);
+    }, [isSending]);
+
+    const scheduleLockedComposerScrollTopRestore = useCallback(() => {
+      if (!isSending || lockedComposerScrollTopRef.current == null) {
+        return;
+      }
+      requestAnimationFrame(() => {
+        restoreLockedComposerScrollTop();
+        window.setTimeout(restoreLockedComposerScrollTop, 50);
+        window.setTimeout(restoreLockedComposerScrollTop, 150);
+      });
+    }, [isSending, restoreLockedComposerScrollTop]);
+
+    const enterComposerScrollReviewMode = useCallback(
+      (composer: HTMLDivElement) => {
+        if (!isSending) {
+          return;
+        }
+        composerScrollReviewModeRef.current = true;
+        skipComposerCaretScrollRef.current = true;
+        if (document.activeElement === composer) {
+          composer.blur();
+          window.getSelection()?.removeAllRanges();
+        }
+      },
+      [isSending],
+    );
+
+    const handleComposerWheel = useCallback(
+      (composer: HTMLDivElement, event: WheelEvent) => {
+        event.stopPropagation();
+        if (!isSending) {
+          return;
+        }
+
+        const maxScrollTop = Math.max(
+          0,
+          composer.scrollHeight - composer.clientHeight,
+        );
+        if (maxScrollTop <= 0) {
+          return;
+        }
+
+        event.preventDefault();
+        enterComposerScrollReviewMode(composer);
+        const deltaY =
+          event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+            ? event.deltaY * composer.clientHeight
+            : event.deltaMode === WheelEvent.DOM_DELTA_LINE
+            ? event.deltaY * 16
+            : event.deltaY;
+        const nextScrollTop = Math.min(
+          maxScrollTop,
+          Math.max(0, composer.scrollTop + deltaY),
+        );
+        composer.scrollTop = nextScrollTop;
+        lockedComposerScrollTopRef.current = nextScrollTop;
+        scheduleLockedComposerScrollTopRestore();
+      },
+      [
+        enterComposerScrollReviewMode,
+        isSending,
+        scheduleLockedComposerScrollTopRestore,
+      ],
+    );
+
+    const handleComposerPointerDown = useCallback(
+      (e: React.PointerEvent<HTMLDivElement>) => {
+        if (!isSending) {
+          return;
+        }
+        const composer = e.currentTarget;
+        if (composer.scrollHeight <= composer.clientHeight) {
+          return;
+        }
+        const rect = composer.getBoundingClientRect();
+        if (e.clientX >= rect.right - 18) {
+          composerPointerDownInScrollbarRef.current = true;
+          enterComposerScrollReviewMode(composer);
+          window.setTimeout(() => {
+            composerPointerDownInScrollbarRef.current = false;
+          }, 0);
+          return;
+        }
+        composerPointerDownInScrollbarRef.current = false;
+      },
+      [enterComposerScrollReviewMode, isSending],
+    );
+
+    const handleComposerScroll = useCallback(
+      (e: React.UIEvent<HTMLDivElement>) => {
+        if (!isSending || !composerScrollReviewModeRef.current) {
+          return;
+        }
+        lockedComposerScrollTopRef.current = e.currentTarget.scrollTop;
+        skipComposerCaretScrollRef.current = true;
+      },
+      [isSending],
+    );
+
+    useEffect(() => {
+      if (!isSending) {
+        lockedComposerScrollTopRef.current = null;
+        skipComposerCaretScrollRef.current = false;
+        composerScrollReviewModeRef.current = false;
+      }
+    }, [isSending]);
+
+    const resetComposerScrollLock = useCallback(() => {
+      lockedComposerScrollTopRef.current = null;
+      skipComposerCaretScrollRef.current = false;
+      composerScrollReviewModeRef.current = false;
+    }, []);
+
+    useEffect(() => {
+      const composer = composerRef.current;
+      if (!composer) {
+        return;
+      }
+
+      const onWheel = (event: WheelEvent) => {
+        handleComposerWheel(composer, event);
+      };
+
+      composer.addEventListener("wheel", onWheel, { passive: false });
+      return () => {
+        composer.removeEventListener("wheel", onWheel);
+      };
+    }, [composerSession, handleComposerWheel]);
+
     const applyComposerSyncResult = useCallback(
       (result: {
         draftText: string;
@@ -292,6 +568,7 @@ export const DesignAssistantFooter = forwardRef<
         inlineImageChipCount: number;
         videoFileChipCount: number;
       }) => {
+        composerInlineImageChipCountRef.current = result.inlineImageChipCount;
         setDraft(result.draftText);
         setComposerTextEmpty(result.showPlaceholder);
         setComposerChipCount(result.inlineImageChipCount);
@@ -303,6 +580,8 @@ export const DesignAssistantFooter = forwardRef<
       setComposerTextEmpty(false);
     }, []);
     const {
+      composerImeComposingRef,
+      composerDomMutatingRef,
       syncDraftFromComposer,
       handleComposerBeforeInput,
       handleComposerCompositionStart,
@@ -313,22 +592,90 @@ export const DesignAssistantFooter = forwardRef<
       savedComposerRangeRef,
       applySyncResult: applyComposerSyncResult,
       hidePlaceholderDuringIme: hideComposerPlaceholderDuringIme,
+      skipCaretScrollRef: skipComposerCaretScrollRef,
     });
+    const syncComposerAttachmentRefsFromDom = useCallback(
+      (
+        composer: HTMLElement,
+        options?: {
+          textOnlyInput?: boolean;
+          currentInlineImageChipCount?: number;
+          previousInlineImageChipCount?: number;
+        },
+      ) => {
+        const currentInlineImageChipCount =
+          options?.currentInlineImageChipCount ??
+          countComposerInlineImageChips(composer);
+        const previousInlineImageChipCount =
+          options?.previousInlineImageChipCount ??
+          composerInlineImageChipCountRef.current;
+        const cachedRefs = composerAttachmentRefsRef.current;
+        if (
+          options?.textOnlyInput &&
+          currentInlineImageChipCount === previousInlineImageChipCount &&
+          !(
+            currentInlineImageChipCount === 0 &&
+            (cachedRefs.image.length > 0 ||
+              cachedRefs.user_upload_file_ids.length > 0)
+          )
+        ) {
+          return;
+        }
+
+        const nextRefs =
+          currentInlineImageChipCount === 0
+            ? { image: [], user_upload_file_ids: [] }
+            : composerAttachmentImagePairFromDom(composer);
+        const sameImage =
+          cachedRefs.image.length === nextRefs.image.length &&
+          cachedRefs.image.every((p, i) => p === nextRefs.image[i]);
+        const sameIds =
+          cachedRefs.user_upload_file_ids.length ===
+            nextRefs.user_upload_file_ids.length &&
+          cachedRefs.user_upload_file_ids.every(
+            (p, i) => p === nextRefs.user_upload_file_ids[i],
+          );
+        if (sameImage && sameIds) {
+          return;
+        }
+
+        composerAttachmentRefsRef.current = {
+          image: nextRefs.image,
+          user_upload_file_ids: nextRefs.user_upload_file_ids,
+        };
+        onGenerationOptionsChange((prev) => {
+          const prevSameImage =
+            prev.image.length === nextRefs.image.length &&
+            prev.image.every((p, i) => p === nextRefs.image[i]);
+          const prevSameIds =
+            prev.user_upload_file_ids.length ===
+              nextRefs.user_upload_file_ids.length &&
+            prev.user_upload_file_ids.every(
+              (p, i) => p === nextRefs.user_upload_file_ids[i],
+            );
+          if (prevSameImage && prevSameIds) {
+            return prev;
+          }
+          return {
+            ...prev,
+            image: nextRefs.image,
+            user_upload_file_ids: nextRefs.user_upload_file_ids,
+          };
+        });
+      },
+      [onGenerationOptionsChange],
+    );
     const composerAttachmentRef =
       useRef<DesignAssistantFooterAttachment | null>(null);
     const [composerLoadingAttachmentCount, setComposerLoadingAttachmentCount] =
       useState(0);
-    const aspectMenuId = useId();
-    const aspectPopoverTitleId = useId();
-    const resolutionMenuId = useId();
-    const resolutionPopoverTitleId = useId();
+    const configMenuId = useId();
     const skillMenuId = useId();
     const skillPopoverTitleId = useId();
     const skillBookMenuId = useId();
     const skillBookPopoverTitleId = useId();
 
-    const [aspectMenuOpen, setAspectMenuOpen] = useState(false);
-    const [resolutionMenuOpen, setResolutionMenuOpen] = useState(false);
+    const [configMenuOpen, setConfigMenuOpen] = useState(false);
     const [skillMenuOpen, setSkillMenuOpen] = useState(false);
     const [skillPrefType, setSkillPrefType] =
       useState<ModelPreferenceTab>("image");
@@ -352,8 +699,7 @@ export const DesignAssistantFooter = forwardRef<
     } = useSkillBookComposerState({ model: generationOptions.model });
     const skillBookItems = useHbSkillBookItems();
 
-    const aspectWrapRef = useRef<HTMLDivElement | null>(null);
-    const resolutionWrapRef = useRef<HTMLDivElement | null>(null);
+    const configWrapRef = useRef<HTMLDivElement | null>(null);
     const skillWrapRef = useRef<HTMLDivElement | null>(null);
     const skillBookWrapRef = useRef<HTMLDivElement | null>(null);
     const attachmentFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -365,8 +711,7 @@ export const DesignAssistantFooter = forwardRef<
     const dismissedCanvasComposerElementIdsRef = useRef<Set<string>>(new Set());
     const lastCanvasComposerSelectionIdRef = useRef<string | null>(null);
     const lastCanvasComposerMdSelectionIdRef = useRef<string | null>(null);
-    const aspectMenuOpenRef = useRef(false);
-    const resolutionMenuOpenRef = useRef(false);
+    const configMenuOpenRef = useRef(false);
     const skillMenuOpenRef = useRef(false);
     const skillBookMenuOpenRef = useRef(false);
     /** 发送/删占位期间始终用最新 API，避免闭包 api 已销毁导致 decoy 残留 */
@@ -374,12 +719,8 @@ export const DesignAssistantFooter = forwardRef<
     excalidrawAPIRef.current = excalidrawAPI;
 
     useEffect(() => {
-      aspectMenuOpenRef.current = aspectMenuOpen;
-    }, [aspectMenuOpen]);
-
-    useEffect(() => {
-      resolutionMenuOpenRef.current = resolutionMenuOpen;
-    }, [resolutionMenuOpen]);
+      configMenuOpenRef.current = configMenuOpen;
+    }, [configMenuOpen]);
 
     useEffect(() => {
       skillMenuOpenRef.current = skillMenuOpen;
@@ -391,37 +732,23 @@ export const DesignAssistantFooter = forwardRef<
 
     useEffect(() => {
       if (!panelOpen) {
-        setAspectMenuOpen(false);
-        setResolutionMenuOpen(false);
+        setConfigMenuOpen(false);
         setSkillMenuOpen(false);
         setSkillBookMenuOpen(false);
       }
-    }, [panelOpen]);
+    }, [panelOpen, setSkillBookMenuOpen]);
 
     useEffect(() => {
-      if (
-        !aspectMenuOpen &&
-        !resolutionMenuOpen &&
-        !skillMenuOpen &&
-        !skillBookMenuOpen
-      ) {
+      if (!configMenuOpen && !skillMenuOpen && !skillBookMenuOpen) {
         return;
       }
       const onPointerDown = (e: PointerEvent) => {
         const target = e.target as Node;
-        const aspectNode = aspectWrapRef.current;
-        const resolutionNode = resolutionWrapRef.current;
+        const configNode = configWrapRef.current;
         const skillNode = skillWrapRef.current;
         const skillBookNode = skillBookWrapRef.current;
-        if (aspectMenuOpen && aspectNode && !aspectNode.contains(target)) {
-          setAspectMenuOpen(false);
-        }
-        if (
-          resolutionMenuOpen &&
-          resolutionNode &&
-          !resolutionNode.contains(target)
-        ) {
-          setResolutionMenuOpen(false);
+        if (configMenuOpen && configNode && !configNode.contains(target)) {
+          setConfigMenuOpen(false);
         }
         if (skillMenuOpen && skillNode && !skillNode.contains(target)) {
           setSkillMenuOpen(false);
@@ -441,7 +768,12 @@ export const DesignAssistantFooter = forwardRef<
         document.removeEventListener("pointerdown", onPointerDown, {
           capture: true,
         });
-    }, [aspectMenuOpen, resolutionMenuOpen, skillMenuOpen, skillBookMenuOpen]);
+    }, [
+      configMenuOpen,
+      setSkillBookMenuOpen,
+      skillMenuOpen,
+      skillBookMenuOpen,
+    ]);
 
     const activeSkillTitle = modelTitleFromGenerationOptions(
       generationOptions.model,
@@ -449,6 +781,7 @@ export const DesignAssistantFooter = forwardRef<
 
     const modelPreferenceSections = useChatModelPreferenceSections();
     const skillPrefSkills = useChatSkillsForMediaType(skillPrefType);
+    const activeModelSkills = useChatSkillsForMediaType(generationOptions.type);
 
     const attachmentFileExts = useMemo(
       () => normalizeAttachmentFileExts(attachmentRuleSource?.fileExts),
@@ -457,8 +790,8 @@ export const DesignAssistantFooter = forwardRef<
     const attachmentKind = attachmentKindFromFileExts(attachmentFileExts);
     const attachmentAccept = attachmentAcceptFromFileExts(attachmentFileExts);
     const allowsCanvasMediaAttachment =
-      (attachmentKind === "image" && fileExtsAllowImage(attachmentFileExts)) ||
-      (attachmentKind === "video" && fileExtsAllowVideo(attachmentFileExts));
+      fileExtsAllowImage(attachmentFileExts) ||
+      fileExtsAllowVideo(attachmentFileExts);
     const composerPlaceholder = skillBookComposerPlaceholder(
       selectedSkillBook,
       COMPOSER_PLACEHOLDER,
@@ -490,17 +823,20 @@ export const DesignAssistantFooter = forwardRef<
 
     const aspectRatioOptions = useChatAspectRatioOptionsForMediaType(
       generationOptions.type,
+      generationOptions.model,
     );
-    const resolutionOptions = useAtomValue(chatResolutionOptionsAtom);
-    const durationOptions = useAtomValue(chatDurationOptionsAtom);
+    const resolutionOptions = useChatResolutionOptionsForMediaType(
+      generationOptions.type,
+      generationOptions.model,
+    );
+    const durationOptions = useChatDurationOptionsForMediaType(
+      generationOptions.type,
+      generationOptions.model,
+    );
 
     const activeGenerationSizeValue = useMemo(
       () => activeGenerationSize(generationOptions),
-      [
-        generationOptions.type,
-        generationOptions.imageSize,
-        generationOptions.videoSize,
-      ],
+      [generationOptions],
     );
 
     const activeAspectLabel =
@@ -533,22 +869,50 @@ export const DesignAssistantFooter = forwardRef<
     const hasDurationValue = durationOptions.some(
       (option) => option.value === generationOptions.time,
     );
+    const activeConfigLabel = isVideoModel
+      ? [activeAspectLabel, activeResolutionLabel, activeDurationLabel]
+          .filter(Boolean)
+          .join(" / ")
+      : [activeAspectLabel, activeResolutionLabel].filter(Boolean).join(" / ");
+    const hasConfigValue = isVideoModel
+      ? hasAspectValue || hasResolutionValue || hasDurationValue
+      : hasAspectValue || hasResolutionValue;
     const attachmentDisabledByConfig = maxComposerChips <= 0;
 
     useEffect(() => {
-      setResolutionMenuOpen(false);
-    }, [isVideoModel]);
+      if (activeModelSkills.length === 0) {
+        return;
+      }
+      onGenerationOptionsChange((prev) => {
+        const next = normalizeGenerationOptionsForActiveModel(prev);
+        return next.type === prev.type &&
+          next.model === prev.model &&
+          next.imageSize === prev.imageSize &&
+          next.videoSize === prev.videoSize &&
+          next.resolution === prev.resolution &&
+          next.time === prev.time
+          ? prev
+          : next;
+      });
+    }, [
+      aspectRatioOptions,
+      activeModelSkills,
+      durationOptions,
+      onGenerationOptionsChange,
+      resolutionOptions,
+    ]);
 
     useEffect(() => {
       if (!isTextSkillBookSelected) {
         return;
       }
-      setAspectMenuOpen(false);
-      setResolutionMenuOpen(false);
+      setConfigMenuOpen(false);
       setSkillMenuOpen(false);
     }, [isTextSkillBookSelected]);
 
     const hasComposerVideoAttachment = composerVideoChipCount > 0;
+    const canSendWithVideoAttachmentOnly =
+      fileExtsAllowVideo(attachmentFileExts) && hasComposerVideoAttachment;
     const shouldPromptVideoAttachment =
       isVideoStoryboardSkillSelected &&
       maxComposerChips > 0 &&
@@ -558,7 +922,7 @@ export const DesignAssistantFooter = forwardRef<
       composerLoadingAttachmentCount === 0 &&
       (isVideoStoryboardSkillSelected
         ? hasComposerVideoAttachment
-        : draft.trim().length > 0);
+        : draft.trim().length > 0 || canSendWithVideoAttachmentOnly);
 
     const { sendCreditCost, sendAriaLabel } = useComposerSendCreditCost(
       {
@@ -594,12 +958,16 @@ export const DesignAssistantFooter = forwardRef<
         }
         return;
       }
-      setAspectMenuOpen(false);
-      setResolutionMenuOpen(false);
+      setConfigMenuOpen(false);
       setSkillMenuOpen(false);
       setSkillBookMenuOpen(false);
       attachmentFileInputRef.current?.click();
-    }, [composerAtChipLimit, excalidrawAPI, maxComposerChips]);
+    }, [
+      composerAtChipLimit,
+      excalidrawAPI,
+      maxComposerChips,
+      setSkillBookMenuOpen,
+    ]);
 
     useEffect(() => {
       if (!pendingVideoStoryboardAttachmentPickerRef.current) {
@@ -643,6 +1011,11 @@ export const DesignAssistantFooter = forwardRef<
       }
       removeInlineImagePreview();
       setComposerLoadingAttachmentCount(0);
+      composerInlineImageChipCountRef.current = 0;
+      composerAttachmentRefsRef.current = {
+        image: [],
+        user_upload_file_ids: [],
+      };
       setDraft("");
       setComposerTextEmpty(true);
       setComposerChipCount(0);
@@ -660,7 +1033,7 @@ export const DesignAssistantFooter = forwardRef<
       flushSync(() => {
         setComposerSession((n) => n + 1);
       });
-    }, [clearComposerDraftAndAttachments]);
+    }, [clearComposerDraftAndAttachments, setSelectedSkillBookId]);
 
     const applySkillBookItem = useCallback(
       (item: HbSkillBookItem) => {
@@ -687,6 +1060,7 @@ export const DesignAssistantFooter = forwardRef<
         clearComposerDraftAndAttachments,
         modelPreferenceSections,
         onGenerationOptionsChange,
+        setSkillBookMenuOpen,
         setSelectedSkillBookId,
         setTextSkillSendCreditCost,
       ],
@@ -709,6 +1083,11 @@ export const DesignAssistantFooter = forwardRef<
     useEffect(() => {
       savedComposerRangeRef.current = null;
       setComposerLoadingAttachmentCount(0);
+      composerInlineImageChipCountRef.current = 0;
+      composerAttachmentRefsRef.current = {
+        image: [],
+        user_upload_file_ids: [],
+      };
       dismissedCanvasComposerElementIdsRef.current.clear();
       lastCanvasComposerSelectionIdRef.current = null;
       setDraft("");
@@ -717,13 +1096,16 @@ export const DesignAssistantFooter = forwardRef<
       setComposerVideoChipCount(0);
       setSelectedSkillBookId(null);
       setSkillBookTypeFilter(1);
-    }, [composerSession]);
+    }, [composerSession, setSelectedSkillBookId, setSkillBookTypeFilter]);
 
     useEffect(() => {
       if (!panelOpen) {
         return;
       }
       const onSelectionChange = () => {
+        if (composerDomMutatingRef.current) {
+          return;
+        }
         const composer = composerRef.current;
         if (!composer) {
           return;
@@ -733,14 +1115,18 @@ export const DesignAssistantFooter = forwardRef<
           return;
         }
         const r = sel.getRangeAt(0);
-        if (composer.contains(r.commonAncestorContainer)) {
-          savedComposerRangeRef.current = r.cloneRange();
+        if (!composer.contains(r.commonAncestorContainer)) {
+          return;
         }
+        if (!isComposerSelectionValid(composer)) {
+          return;
+        }
+        savedComposerRangeRef.current = r.cloneRange();
       };
       document.addEventListener("selectionchange", onSelectionChange);
       return () =>
         document.removeEventListener("selectionchange", onSelectionChange);
-    }, [panelOpen, composerSession]);
+    }, [composerDomMutatingRef, panelOpen, composerSession]);
 
     const composerAttachment = useMemo<DesignAssistantFooterAttachment>(() => {
       const removeChip = (chipEl: HTMLElement) => {
@@ -788,7 +1174,9 @@ export const DesignAssistantFooter = forwardRef<
           return;
         }
         const composer = composerRef.current;
+        const preferredRange = savedComposerRangeRef.current?.cloneRange();
         const insertAfter = chipEl.previousSibling;
+        const insertBefore = chipEl.nextSibling;
         const tail = chipEl.nextElementSibling;
         chipEl.remove();
         if (
@@ -803,8 +1191,11 @@ export const DesignAssistantFooter = forwardRef<
             composer,
             savedComposerRangeRef,
             insertAfter,
+            insertBefore,
+            preferredRange,
           );
         }
+        resetComposerScrollLock();
         syncDraftFromComposer();
       };
 
@@ -852,11 +1243,13 @@ export const DesignAssistantFooter = forwardRef<
             chip,
           );
           if (!tail) {
+            resetComposerScrollLock();
             syncDraftFromComposer();
             return null;
           }
 
           wireChipRemoveControl(chip);
+          resetComposerScrollLock();
           syncDraftFromComposer();
           setComposerLoadingAttachmentCount((n) => n + 1);
           return chip;
@@ -867,12 +1260,14 @@ export const DesignAssistantFooter = forwardRef<
           viewPath: string,
           fileName: string,
           fileId?: string,
-          mediaType: ComposerAttachmentKind = "image",
+          mediaType: ComposerAttachmentMediaType = "image",
         ) => {
           const composer = composerRef.current;
           if (!composer || !composer.contains(chipEl)) {
             return;
           }
+          const preservedRange = cloneComposerSelectionRange(composer, chipEl);
+          const draftTextBeforeMutation = getComposerDraftText(composer);
 
           if (
             chipEl.classList.contains(
@@ -938,16 +1333,42 @@ export const DesignAssistantFooter = forwardRef<
             chipEl.after(tail);
           }
 
-          composer.focus({ preventScroll: true });
-          if (tail) {
+          const restoredClearedText = restoreComposerDraftTextIfCleared(
+            composer,
+            savedComposerRangeRef,
+            draftTextBeforeMutation,
+          );
+          const shouldRestoreSelection =
+            shouldRestoreComposerSelectionAfterChipMutation(
+              preservedRange,
+              composerImeComposingRef.current,
+            );
+          if (
+            !restoredClearedText &&
+            (!shouldRestoreSelection ||
+              !restoreComposerSelectionRange(
+                composer,
+                savedComposerRangeRef,
+                preservedRange,
+              )) &&
+            tail
+          ) {
+            composer.focus({ preventScroll: true });
             focusCaretInTail(tail, savedComposerRangeRef);
           }
+          resetComposerScrollLock();
           syncDraftFromComposer();
         },
 
         removeChip,
       };
-    }, [maxComposerChips, onGenerationOptionsChange, syncDraftFromComposer]);
+    }, [
+      composerImeComposingRef,
+      maxComposerChips,
+      onGenerationOptionsChange,
+      resetComposerScrollLock,
+      syncDraftFromComposer,
+    ]);
     composerAttachmentRef.current = composerAttachment;
 
     const trimComposerInlineChipsToMax = useCallback(
@@ -1007,6 +1428,12 @@ export const DesignAssistantFooter = forwardRef<
         if (attachmentKind === "video") {
           return isSupportedCanvasVideoUploadFile(file);
         }
+        if (attachmentKind === "mixed") {
+          return (
+            isSupportedCanvasVideoUploadFile(file) ||
+            isSupportedImageAttachmentFile(file)
+          );
+        }
         if (attachmentKind === "image") {
           return isSupportedImageAttachmentFile(file);
         }
@@ -1015,15 +1442,12 @@ export const DesignAssistantFooter = forwardRef<
       [attachmentFileExts, attachmentKind],
     );
 
-    const uploadAttachmentFile = useCallback(
-      async (file: File) => {
-        if (attachmentKind === "image") {
-          await assertImagePixelAspectRatioWithinLimit(file);
-        }
-        return uploadSimpleImage(file);
-      },
-      [attachmentKind],
-    );
+    const uploadAttachmentFile = useCallback(async (file: File) => {
+      if (inferAttachmentMediaTypeFromFile(file) === "image") {
+        await assertImagePixelAspectRatioWithinLimit(file);
+      }
+      return uploadSimpleImage(file);
+    }, []);
 
     const solidifyCanvasGhostChips = useCallback(async () => {
       const composer = composerRef.current;
@@ -1117,7 +1541,7 @@ export const DesignAssistantFooter = forwardRef<
             ghost.setAttribute("data-da-canvas-element-id", elementId);
           }
 
-          const solidMediaType: ComposerAttachmentKind = ghostMediaType;
+          const solidMediaType: ComposerAttachmentMediaType = ghostMediaType;
           composerAttachment.replaceWithUploadedImage(
             ghost,
             viewPath,
@@ -1154,7 +1578,9 @@ export const DesignAssistantFooter = forwardRef<
           return;
         }
         const composer = composerRef.current;
+        const preferredRange = savedComposerRangeRef.current?.cloneRange();
         const insertAfter = chipEl.previousSibling;
+        const insertBefore = chipEl.nextSibling;
         const tail = chipEl.nextElementSibling;
         chipEl.remove();
         if (
@@ -1169,6 +1595,8 @@ export const DesignAssistantFooter = forwardRef<
             composer,
             savedComposerRangeRef,
             insertAfter,
+            insertBefore,
+            preferredRange,
           );
         }
         syncDraftFromComposer();
@@ -1230,6 +1658,7 @@ export const DesignAssistantFooter = forwardRef<
         maxComposerChips,
         onGenerationOptionsChange,
         removeMdChip,
+        setSelectedSkillBookId,
         syncDraftFromComposer,
       ],
     );
@@ -1238,12 +1667,8 @@ export const DesignAssistantFooter = forwardRef<
       ref,
       () => ({
         consumeEscape: () => {
-          if (aspectMenuOpenRef.current) {
-            setAspectMenuOpen(false);
-            return true;
-          }
-          if (resolutionMenuOpenRef.current) {
-            setResolutionMenuOpen(false);
+          if (configMenuOpenRef.current) {
+            setConfigMenuOpen(false);
             return true;
           }
           if (skillMenuOpenRef.current) {
@@ -1263,7 +1688,12 @@ export const DesignAssistantFooter = forwardRef<
           void handleSendRef.current();
         },
       }),
-      [applyInitialHomeComposer, applyWelcomeCardConfig, setComposerPrompt],
+      [
+        applyInitialHomeComposer,
+        applyWelcomeCardConfig,
+        setComposerPrompt,
+        setSkillBookMenuOpen,
+      ],
     );
 
     const solidifyCanvasMdGhostChips = useCallback(() => {
@@ -1312,6 +1742,8 @@ export const DesignAssistantFooter = forwardRef<
           continue;
         }
 
+        const preservedRange = cloneComposerSelectionRange(composer, ghost);
+        const draftTextBeforeMutation = getComposerDraftText(composer);
         const solid = buildSolidCanvasMdChip({
           elementId,
           mdName: mdName || "MD文档",
@@ -1319,9 +1751,38 @@ export const DesignAssistantFooter = forwardRef<
         });
         attachInlineMdChipClearButton(solid, removeMdChip);
         ghost.replaceWith(solid);
+        const tail = ensureComposerCaretTailAfterChip(solid);
+        const restoredClearedText = restoreComposerDraftTextIfCleared(
+          composer,
+          savedComposerRangeRef,
+          draftTextBeforeMutation,
+        );
+        if (document.activeElement === composer) {
+          const shouldRestoreSelection =
+            shouldRestoreComposerSelectionAfterChipMutation(
+              preservedRange,
+              composerImeComposingRef.current,
+            );
+          if (
+            !restoredClearedText &&
+            (!shouldRestoreSelection ||
+              !restoreComposerSelectionRange(
+                composer,
+                savedComposerRangeRef,
+                preservedRange,
+              ))
+          ) {
+            focusCaretInTail(tail, savedComposerRangeRef);
+          }
+        }
       }
       syncDraftFromComposer();
-    }, [excalidrawAPI, removeMdChip, syncDraftFromComposer]);
+    }, [
+      composerImeComposingRef,
+      excalidrawAPI,
+      removeMdChip,
+      syncDraftFromComposer,
+    ]);
 
     const syncCanvasMdGhostChip = useCallback(() => {
       const composer = composerRef.current;
@@ -1413,10 +1874,11 @@ export const DesignAssistantFooter = forwardRef<
         return;
       }
 
-      const canvasRef = resolveFocusedCanvasComposerMediaRef(
-        excalidrawAPI,
-        attachmentKind,
-      );
+      const canvasRef =
+        attachmentKind === "mixed"
+          ? resolveFocusedCanvasComposerMediaRef(excalidrawAPI, "video") ??
+            resolveFocusedCanvasComposerMediaRef(excalidrawAPI, "image")
+          : resolveFocusedCanvasComposerMediaRef(excalidrawAPI, attachmentKind);
       if (!canvasRef) {
         if (lastCanvasComposerSelectionIdRef.current) {
           dismissedCanvasComposerElementIdsRef.current.delete(
@@ -1561,12 +2023,13 @@ export const DesignAssistantFooter = forwardRef<
               }
               const viewPath = uploaded.viewPath;
               const fid = uploaded.fileId.trim();
+              const mediaType = inferAttachmentMediaTypeFromFile(file);
               bridge.replaceWithUploadedImage(
                 chip,
                 viewPath,
                 file.name,
                 uploaded.fileId,
-                attachmentKind,
+                mediaType,
               );
               onGenerationOptionsChange((prev) => ({
                 ...prev,
@@ -1604,7 +2067,6 @@ export const DesignAssistantFooter = forwardRef<
         }
       },
       [
-        attachmentKind,
         composerAttachment,
         isAllowedAttachmentFile,
         maxComposerChips,
@@ -1634,11 +2096,12 @@ export const DesignAssistantFooter = forwardRef<
           );
           if (!hasComposerSegmentsContent(allowedSegments)) {
             const text = truncateTextToComposerRemainingCapacity(
-              dt.getData("text/plain"),
+              userMessageSegmentsToPlainCopyText(allowedSegments),
               composer,
             );
             if (text) {
               document.execCommand("insertText", false, text);
+              syncDraftFromComposer();
             }
             return;
           }
@@ -1698,6 +2161,7 @@ export const DesignAssistantFooter = forwardRef<
           );
           if (text) {
             document.execCommand("insertText", false, text);
+            syncDraftFromComposer();
           }
           return;
         }
@@ -1721,12 +2185,13 @@ export const DesignAssistantFooter = forwardRef<
             }
             const uploaded = await uploadAttachmentFile(file);
             if (composerRef.current?.contains(chip)) {
+              const mediaType = inferAttachmentMediaTypeFromFile(file);
               bridge.replaceWithUploadedImage(
                 chip,
                 uploaded.viewPath,
                 file.name,
                 uploaded.fileId,
-                attachmentKind,
+                mediaType,
               );
             } else {
               continue;
@@ -1778,6 +2243,7 @@ export const DesignAssistantFooter = forwardRef<
       }
 
       if (composer) {
+        syncDraftFromComposer({ force: true });
         await solidifyCanvasGhostChips();
         solidifyCanvasMdGhostChips();
       }
@@ -1812,11 +2278,12 @@ export const DesignAssistantFooter = forwardRef<
               file_name: "",
             })),
           };
-      const hasToolbarRefs = composerRefs.image.length > 0;
+      const hasAttachmentRefs =
+        composerRefs.image.length > 0 || composerRefs.video.length > 0;
       const userQuoteMd = composer
         ? resolveUserQuoteMdForSend(composer, excalidrawAPI)
         : [];
-      if (!apiQuestion && !hasToolbarRefs) {
+      if (!apiQuestion && !hasAttachmentRefs) {
         return;
       }
 
@@ -1838,10 +2305,11 @@ export const DesignAssistantFooter = forwardRef<
       );
       pendingSkillBookNameRef.current = null;
       const isTextSkillAtSend = isTextSkillBookSelected;
-      const modelLabelAtSend = modelTitleFromGenerationOptions(
-        modelAtSend,
-        skillNameAtSend,
-      );
+      const selectedSkillTypeAtSend = selectedSkillBook?.skill_type ?? null;
+      const modelLabelAtSend = resolveAssistantReplyModelLabel(modelAtSend, {
+        skillsName: skillNameAtSend,
+        skillsType: selectedSkillTypeAtSend,
+      });
 
       setIsSending(true);
       onChatTurnsChange((prev) => [
@@ -1852,12 +2320,22 @@ export const DesignAssistantFooter = forwardRef<
           assistant: { phase: "typing" },
           mediaType: mediaTypeAtSend,
           imageAspect: sizeAtSend,
+          modelMeta: {
+            mediaType: mediaTypeAtSend,
+            skillsType: selectedSkillTypeAtSend,
+            size: sizeAtSend,
+            resolution: generationOptions.resolution,
+            durationSeconds:
+              mediaTypeAtSend === "video" ? generationOptions.time : undefined,
+          },
         },
       ]);
 
-      const scrollChatToEnd = () => {
+      const scrollChatToEnd = (options?: { force?: boolean }) => {
         if (onScrollChatAfterUpdate) {
-          void onScrollChatAfterUpdate("smooth");
+          void Promise.resolve(
+            onScrollChatAfterUpdate("smooth", options),
+          ).finally(scheduleLockedComposerScrollTopRestore);
           return;
         }
         queueMicrotask(() => {
@@ -1865,9 +2343,10 @@ export const DesignAssistantFooter = forwardRef<
             block: "end",
             behavior: "smooth",
           });
+          scheduleLockedComposerScrollTopRestore();
         });
       };
-      scrollChatToEnd();
+      scrollChatToEnd({ force: true });
 
       const newBody = buildChatStreamNewRequestBody(generationOptions, {
         question: apiQuestion,
@@ -1945,6 +2424,18 @@ export const DesignAssistantFooter = forwardRef<
               ? {
                   ...turn,
                   assistant: buildAssistantView(wbfhPayload, newStreamPayload),
+                  modelMeta:
+                    newStreamPayload && newStreamPayload.ok
+                      ? {
+                          mediaType: turn.modelMeta?.mediaType ?? turn.mediaType,
+                          size: turn.modelMeta?.size,
+                          resolution: turn.modelMeta?.resolution,
+                          durationSeconds: turn.modelMeta?.durationSeconds,
+                          skillsType:
+                            newStreamPayload.skillsType ??
+                            turn.modelMeta?.skillsType,
+                        }
+                      : turn.modelMeta,
                 }
               : turn,
           ),
@@ -2039,7 +2530,7 @@ export const DesignAssistantFooter = forwardRef<
               }
 
               const newStreamResponseData = newStreamResponseJson.data;
-              updateAppV1UserBalanceFromApiDecreaseOnly({
+              updateAppV1UserBalanceFromApi({
                 balance: newStreamResponseData.balance,
                 balance_points: newStreamResponseData.balance_points,
               });
@@ -2070,16 +2561,19 @@ export const DesignAssistantFooter = forwardRef<
                 return;
               }
 
-              const modelLabel = modelTitleFromGenerationOptions(
-                modelAtSend,
-                newStreamResponseData.skillsName ?? skillNameAtSend,
-              );
+              const modelLabel = resolveAssistantReplyModelLabel(modelAtSend, {
+                skillsName: newStreamResponseData.skillsName ?? skillNameAtSend,
+                skillsType:
+                  newStreamResponseData.skillsType ?? selectedSkillTypeAtSend,
+              });
               const streamFileId = newStreamResponseData.fileId;
               newStreamPayload = {
                 ok: true,
                 imageUrl: urlRaw,
                 outputType,
                 modelLabel: modelLabel || modelLabelAtSend,
+                skillsType:
+                  newStreamResponseData.skillsType ?? selectedSkillTypeAtSend,
                 ...(outputType === "image" && dataUrlRaw
                   ? { apiDataUrl: dataUrlRaw }
                   : {}),
@@ -2240,14 +2734,15 @@ export const DesignAssistantFooter = forwardRef<
       onGenerationOptionsChange,
       onRefreshHistoryList,
       onScrollChatAfterUpdate,
+      scheduleLockedComposerScrollTopRestore,
       selectedSkillBook,
       selectedSkillBookId,
       skillBookItems,
       isTextSkillBookSelected,
-      isVideoStoryboardSkillSelected,
       chatScrollEndRef,
       solidifyCanvasGhostChips,
       solidifyCanvasMdGhostChips,
+      syncDraftFromComposer,
     ]);
     handleSendRef.current = handleSend;
 
@@ -2381,38 +2876,43 @@ export const DesignAssistantFooter = forwardRef<
             data-placeholder={composerPlaceholder}
             suppressContentEditableWarning
             onInput={(e) => {
+              lockedComposerScrollTopRef.current = null;
+              skipComposerCaretScrollRef.current = false;
               const el = e.currentTarget;
-              syncDraftFromComposer();
-              const { image: imagePaths, user_upload_file_ids: fileIds } =
-                composerAttachmentImagePairFromDom(el);
-              onGenerationOptionsChange((prev) => {
-                const sameImage =
-                  prev.image.length === imagePaths.length &&
-                  prev.image.every((p, i) => p === imagePaths[i]);
-                const sameIds =
-                  prev.user_upload_file_ids.length === fileIds.length &&
-                  prev.user_upload_file_ids.every((p, i) => p === fileIds[i]);
-                if (sameImage && sameIds) {
-                  return prev;
-                }
-                return {
-                  ...prev,
-                  image: imagePaths,
-                  user_upload_file_ids: fileIds,
-                };
+              const previousInlineImageChipCount =
+                composerInlineImageChipCountRef.current;
+              const syncResult = syncDraftFromComposer();
+              if (!syncResult) {
+                return;
+              }
+              syncComposerAttachmentRefsFromDom(el, {
+                textOnlyInput: isTextOnlyComposerInput(e),
+                currentInlineImageChipCount: syncResult.inlineImageChipCount,
+                previousInlineImageChipCount,
               });
             }}
             onFocus={() => {
+              if (composerPointerDownInScrollbarRef.current) {
+                return;
+              }
+              lockedComposerScrollTopRef.current = null;
+              skipComposerCaretScrollRef.current = false;
+              composerScrollReviewModeRef.current = false;
               void solidifyCanvasGhostChips();
               solidifyCanvasMdGhostChips();
               syncDraftFromComposer();
             }}
             onBlur={() => {
+              if (composerDomMutatingRef.current) {
+                return;
+              }
               handleComposerBlur();
               syncCanvasGhostChip();
               syncCanvasMdGhostChip();
             }}
             onKeyDown={handleComposerKeyDown}
+            onPointerDown={handleComposerPointerDown}
+            onScroll={handleComposerScroll}
             onBeforeInput={handleComposerBeforeInput}
             onCompositionStart={handleComposerCompositionStart}
             onCompositionEnd={handleComposerCompositionEnd}
@@ -2512,8 +3012,7 @@ export const DesignAssistantFooter = forwardRef<
                       }
                       aria-label="skills"
                       onClick={() => {
-                        setAspectMenuOpen(false);
-                        setResolutionMenuOpen(false);
+                        setConfigMenuOpen(false);
                         setSkillMenuOpen(false);
                         toggleSkillBookMenu();
                       }}
@@ -2541,213 +3040,73 @@ export const DesignAssistantFooter = forwardRef<
               >
                 <div className="design-assistant__composer-config">
                   <div
-                    className="design-assistant__aspect-wrap"
-                    ref={aspectWrapRef}
+                    className="design-assistant__config-wrap"
+                    ref={configWrapRef}
                   >
-                    {aspectMenuOpen && (
-                      <div className="design-assistant__aspect-popover">
-                        <div
-                          id={aspectPopoverTitleId}
-                          className="design-assistant__aspect-popover-title"
-                        >
-                          选择画幅
-                        </div>
-                        <div
-                          id={aspectMenuId}
-                          className="design-assistant__aspect-grid"
-                          role="listbox"
-                        >
-                          {aspectRatioOptions.map((opt) => {
-                            const selected =
-                              activeGenerationSizeValue === opt.value;
-                            return (
-                              <button
-                                key={opt.value}
-                                type="button"
-                                role="option"
-                                aria-selected={selected}
-                                className={clsx(
-                                  "design-assistant__aspect-cell",
-                                  selected &&
-                                    "design-assistant__aspect-cell--selected",
-                                )}
-                                onClick={() => {
-                                  onGenerationOptionsChange((prev) => ({
-                                    ...prev,
-                                    ...patchGenerationSizeForMediaType(
-                                      prev.type,
-                                      opt.value,
-                                      prev,
-                                    ),
-                                  }));
-                                  setAspectMenuOpen(false);
-                                }}
-                              >
-                                <span
-                                  className="design-assistant__aspect-cell-icon"
-                                  aria-hidden
-                                >
-                                  <AspectRatioShapeIcon
-                                    ratioValue={opt.value}
-                                  />
-                                </span>
-                                <span className="design-assistant__aspect-cell-label">
-                                  {opt.label}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                    <div
-                      className={clsx(
-                        "design-assistant__composer-tool",
-                        aspectMenuOpen &&
-                          "design-assistant__composer-tool--popover-open",
-                      )}
-                    >
-                      <button
-                        type="button"
-                        className={clsx(
-                          "design-assistant__tool-btn",
-                          (aspectMenuOpen || hasAspectValue) &&
-                            "design-assistant__tool-btn--active",
-                        )}
-                        aria-expanded={aspectMenuOpen}
-                        aria-haspopup="listbox"
-                        aria-controls={
-                          aspectMenuOpen ? aspectMenuId : undefined
-                        }
-                        onClick={() => {
-                          setSkillMenuOpen(false);
-                          setResolutionMenuOpen(false);
-                          setSkillBookMenuOpen(false);
-                          setAspectMenuOpen((v) => !v);
-                        }}
+                    {configMenuOpen && (
+                      <div
+                        id={configMenuId}
+                        className="design-assistant__config-popover"
+                        role="dialog"
+                        aria-label="生成设置"
                       >
-                        <AspectRatioToolIcon />
-                      </button>
-                      <span
-                        className="design-assistant__composer-tool-tip"
-                        aria-hidden="true"
-                      >
-                        {activeAspectLabel}
-                      </span>
-                    </div>
-                  </div>
-
-                  {isVideoModel ? (
-                    <div
-                      className="design-assistant__resolution-wrap"
-                      ref={resolutionWrapRef}
-                    >
-                      {resolutionMenuOpen && (
-                        <div className="design-assistant__resolution-popover">
-                          <div
-                            id={resolutionPopoverTitleId}
-                            className="design-assistant__resolution-popover-title"
-                          >
-                            选择时长
+                        <section className="design-assistant__config-section">
+                          <div className="design-assistant__config-section-title">
+                            尺寸
                           </div>
-                          <div
-                            id={resolutionMenuId}
-                            className="design-assistant__resolution-option-list"
-                            role="listbox"
-                            aria-labelledby={resolutionPopoverTitleId}
-                          >
-                            {durationOptions.map((opt) => {
+                          <div className="design-assistant__config-aspect-grid">
+                            {aspectRatioOptions.map((opt) => {
                               const selected =
-                                generationOptions.time === opt.value;
+                                activeGenerationSizeValue === opt.value;
                               return (
                                 <button
                                   key={opt.value}
                                   type="button"
-                                  role="option"
-                                  aria-selected={selected}
+                                  aria-pressed={selected}
                                   className={clsx(
-                                    "design-assistant__resolution-option",
+                                    "design-assistant__config-aspect-card",
+                                    opt.value === "auto" &&
+                                      "design-assistant__config-aspect-card--auto",
                                     selected &&
-                                      "design-assistant__resolution-option--selected",
+                                      "design-assistant__config-aspect-card--selected",
                                   )}
                                   onClick={() => {
                                     onGenerationOptionsChange((prev) => ({
                                       ...prev,
-                                      time: opt.value,
+                                      ...patchGenerationSizeForMediaType(
+                                        prev.type,
+                                        prev.model,
+                                        opt.value,
+                                        prev,
+                                      ),
                                     }));
-                                    setResolutionMenuOpen(false);
                                   }}
                                 >
-                                  <span className="design-assistant__resolution-option-title">
+                                  {opt.value !== "auto" && (
+                                    <span
+                                      className="design-assistant__config-aspect-card-icon"
+                                      aria-hidden
+                                    >
+                                      <AspectRatioShapeIcon
+                                        ratioValue={opt.value}
+                                        svgClassName="design-assistant__config-aspect-shape"
+                                      />
+                                    </span>
+                                  )}
+                                  <span className="design-assistant__config-aspect-card-label">
                                     {opt.label}
-                                  </span>
-                                  <span
-                                    className="design-assistant__resolution-option-desc"
-                                    title={opt.description}
-                                  >
-                                    {opt.description}
                                   </span>
                                 </button>
                               );
                             })}
                           </div>
-                        </div>
-                      )}
-                      <div
-                        className={clsx(
-                          "design-assistant__composer-tool",
-                          resolutionMenuOpen &&
-                            "design-assistant__composer-tool--popover-open",
-                        )}
-                      >
-                        <button
-                          type="button"
-                          className={clsx(
-                            "design-assistant__tool-btn",
-                            (resolutionMenuOpen || hasDurationValue) &&
-                              "design-assistant__tool-btn--active",
-                          )}
-                          aria-expanded={resolutionMenuOpen}
-                          aria-haspopup="listbox"
-                          aria-controls={
-                            resolutionMenuOpen ? resolutionMenuId : undefined
-                          }
-                          onClick={() => {
-                            setAspectMenuOpen(false);
-                            setSkillMenuOpen(false);
-                            setSkillBookMenuOpen(false);
-                            setResolutionMenuOpen((v) => !v);
-                          }}
-                        >
-                          <DurationToolIcon />
-                        </button>
-                        <span
-                          className="design-assistant__composer-tool-tip"
-                          aria-hidden="true"
-                        >
-                          {activeDurationLabel}
-                        </span>
-                      </div>
-                    </div>
-                  ) : (
-                    <div
-                      className="design-assistant__resolution-wrap"
-                      ref={resolutionWrapRef}
-                    >
-                      {resolutionMenuOpen && (
-                        <div className="design-assistant__resolution-popover">
-                          <div
-                            id={resolutionPopoverTitleId}
-                            className="design-assistant__resolution-popover-title"
-                          >
-                            选择清晰度
+                        </section>
+
+                        <section className="design-assistant__config-section">
+                          <div className="design-assistant__config-section-title">
+                            清晰度
                           </div>
-                          <div
-                            id={resolutionMenuId}
-                            className="design-assistant__resolution-option-list"
-                            role="listbox"
-                            aria-labelledby={resolutionPopoverTitleId}
-                          >
+                          <div className="design-assistant__config-chip-grid design-assistant__config-chip-grid--resolution">
                             {resolutionOptions.map((opt) => {
                               const selected =
                                 generationOptions.resolution === opt.value;
@@ -2755,73 +3114,97 @@ export const DesignAssistantFooter = forwardRef<
                                 <button
                                   key={opt.value}
                                   type="button"
-                                  role="option"
-                                  aria-selected={selected}
+                                  aria-pressed={selected}
                                   className={clsx(
-                                    "design-assistant__resolution-option",
+                                    "design-assistant__config-chip",
                                     selected &&
-                                      "design-assistant__resolution-option--selected",
+                                      "design-assistant__config-chip--selected",
                                   )}
                                   onClick={() => {
                                     onGenerationOptionsChange((prev) => ({
                                       ...prev,
                                       resolution: opt.value,
                                     }));
-                                    setResolutionMenuOpen(false);
                                   }}
                                 >
-                                  <span className="design-assistant__resolution-option-title">
-                                    {opt.label}
-                                  </span>
-                                  <span
-                                    className="design-assistant__resolution-option-desc"
-                                    title={opt.description}
-                                  >
-                                    {opt.description}
-                                  </span>
+                                  {opt.label}
                                 </button>
                               );
                             })}
                           </div>
-                        </div>
-                      )}
-                      <div
-                        className={clsx(
-                          "design-assistant__composer-tool",
-                          resolutionMenuOpen &&
-                            "design-assistant__composer-tool--popover-open",
+                        </section>
+
+                        {isVideoModel && (
+                          <section className="design-assistant__config-section">
+                            <div className="design-assistant__config-section-title">
+                              时长
+                            </div>
+                            <div className="design-assistant__config-chip-grid design-assistant__config-chip-grid--duration">
+                              {durationOptions.map((opt) => {
+                                const selected =
+                                  generationOptions.time === opt.value;
+                                return (
+                                  <button
+                                    key={opt.value}
+                                    type="button"
+                                    aria-pressed={selected}
+                                    className={clsx(
+                                      "design-assistant__config-chip",
+                                      selected &&
+                                        "design-assistant__config-chip--selected",
+                                    )}
+                                    onClick={() => {
+                                      onGenerationOptionsChange((prev) => ({
+                                        ...prev,
+                                        time: opt.value,
+                                      }));
+                                    }}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </section>
                         )}
-                      >
-                        <button
-                          type="button"
-                          className={clsx(
-                            "design-assistant__tool-btn",
-                            (resolutionMenuOpen || hasResolutionValue) &&
-                              "design-assistant__tool-btn--active",
-                          )}
-                          aria-expanded={resolutionMenuOpen}
-                          aria-haspopup="listbox"
-                          aria-controls={
-                            resolutionMenuOpen ? resolutionMenuId : undefined
-                          }
-                          onClick={() => {
-                            setAspectMenuOpen(false);
-                            setSkillMenuOpen(false);
-                            setSkillBookMenuOpen(false);
-                            setResolutionMenuOpen((v) => !v);
-                          }}
-                        >
-                          <ResolutionToolIcon />
-                        </button>
-                        <span
-                          className="design-assistant__composer-tool-tip"
-                          aria-hidden="true"
-                        >
-                          {activeResolutionLabel}
-                        </span>
                       </div>
+                    )}
+                    <div
+                      className={clsx(
+                        "design-assistant__composer-tool",
+                        configMenuOpen &&
+                          "design-assistant__composer-tool--popover-open",
+                      )}
+                    >
+                      <button
+                        type="button"
+                        className={clsx(
+                          "design-assistant__tool-btn",
+                          (configMenuOpen || hasConfigValue) &&
+                            "design-assistant__tool-btn--active",
+                        )}
+                        aria-expanded={configMenuOpen}
+                        aria-haspopup="dialog"
+                        aria-controls={
+                          configMenuOpen ? configMenuId : undefined
+                        }
+                        aria-label="生成设置"
+                        onClick={() => {
+                          setSkillMenuOpen(false);
+                          setSkillBookMenuOpen(false);
+                          setConfigMenuOpen((v) => !v);
+                        }}
+                      >
+                        <GenerationConfigToolIcon />
+                      </button>
+                      <span
+                        className="design-assistant__composer-tool-tip"
+                        aria-hidden="true"
+                      >
+                        {activeConfigLabel}
+                      </span>
                     </div>
-                  )}
+                  </div>
 
                   <div
                     className="design-assistant__skill-wrap"
@@ -2893,11 +3276,13 @@ export const DesignAssistantFooter = forwardRef<
                                 onClick={() => {
                                   const nextType =
                                     lockedModelPreferenceType ?? skillPrefType;
-                                  onGenerationOptionsChange((prev) => ({
-                                    ...prev,
-                                    model: skill.value,
-                                    type: nextType,
-                                  }));
+                                  onGenerationOptionsChange((prev) =>
+                                    normalizeGenerationOptionsForActiveModel({
+                                      ...prev,
+                                      model: skill.value,
+                                      type: nextType,
+                                    }),
+                                  );
                                   setSkillMenuOpen(false);
                                 }}
                               >
@@ -2945,8 +3330,7 @@ export const DesignAssistantFooter = forwardRef<
                         aria-controls={skillMenuOpen ? skillMenuId : undefined}
                         aria-label={`模型：${activeSkillTitle}`}
                         onClick={(e) => {
-                          setAspectMenuOpen(false);
-                          setResolutionMenuOpen(false);
+                          setConfigMenuOpen(false);
                           setSkillBookMenuOpen(false);
                           setSkillMenuOpen((v) => !v);
                           e.currentTarget.blur();

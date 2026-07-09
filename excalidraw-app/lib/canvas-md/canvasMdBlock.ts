@@ -8,14 +8,22 @@ import {
   QINGHUI_CANVAS_MD_EMBEDDABLE_LINK,
 } from "@excalidraw/element";
 
-import type { ExcalidrawElement, ExcalidrawEmbeddableElement } from "@excalidraw/element/types";
+import type {
+  ExcalidrawElement,
+  ExcalidrawEmbeddableElement,
+  NonDeleted,
+} from "@excalidraw/element/types";
 
-import type { Radians } from "@excalidraw/math";
+import { type Radians } from "@excalidraw/math";
 
 import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 import type { QinghuiCanvasMdCustomData } from "@excalidraw/element";
 
 import { atom } from "../../app-jotai";
+import {
+  insertDesignAssistantGeneratingPlaceholder,
+  removeDesignAssistantCanvasPlaceholder,
+} from "../app";
 
 import { normalizeMarkdownInput } from "./markdownToHtml";
 
@@ -28,6 +36,47 @@ export const CANVAS_MD_WRAP_MIN_WIDTH = 1600;
 /** 新建 MD 块默认场景尺寸（对话生成、工具栏插入等） */
 export const CANVAS_MD_DEFAULT_WIDTH = 3600;
 export const CANVAS_MD_DEFAULT_HEIGHT = 3600;
+export const CANVAS_MD_SHOT_SPLIT_EVENT = "qinghui:canvas-md-shot-split";
+export const CANVAS_MD_SHOT_SPLIT_CHILD_DATA_KEY =
+  "qinghuiCanvasMdShotSplitChild" as const;
+
+export type CanvasMdShotSplitEventDetail = {
+  elementId: string;
+  title: string;
+  markdown: string;
+};
+
+export type CanvasMdShotSplitChildData = {
+  rootElementId: string;
+  index: number;
+};
+
+type CanvasMdShotSplitChildFrame = {
+  index: number;
+  centerX: number;
+  centerY: number;
+  width: number;
+  height: number;
+  title: string;
+};
+
+const CANVAS_MD_SHOT_SPLIT_CHILD_COUNT = 4;
+const CANVAS_MD_SHOT_SPLIT_DELAY_MS = 15_000;
+const CANVAS_MD_SHOT_SPLIT_CHILD_WIDTH = 2200;
+const CANVAS_MD_SHOT_SPLIT_CHILD_HEIGHT = 1600;
+const CANVAS_MD_SHOT_SPLIT_X_GAP = 1600;
+const CANVAS_MD_SHOT_SPLIT_Y_GAP = 700;
+
+const canvasMdShotSplitTimers = new Map<
+  string,
+  {
+    timeoutId: ReturnType<typeof setTimeout> | null;
+    placeholderIds: string[];
+    childFrames: CanvasMdShotSplitChildFrame[];
+  }
+>();
+
+const canvasMdShotSplitCleanupSubscriptions = new WeakSet<ExcalidrawImperativeAPI>();
 
 /** 画布 MD 固定排版基准正文字号（与 CanvasMdEmbeddable.scss 默认一致） */
 export const CANVAS_MD_BASE_FONT_SIZE_PX = 80;
@@ -121,6 +170,26 @@ const readCanvasMdPayload = (element: {
   return null;
 };
 
+export const readCanvasMdShotSplitChildData = (element: {
+  customData?: Record<string, unknown> | null;
+}): CanvasMdShotSplitChildData | null => {
+  const raw = element.customData?.[CANVAS_MD_SHOT_SPLIT_CHILD_DATA_KEY];
+  if (raw != null && typeof raw === "object") {
+    const data = raw as Partial<CanvasMdShotSplitChildData>;
+    if (
+      typeof data.rootElementId === "string" &&
+      typeof data.index === "number" &&
+      Number.isFinite(data.index)
+    ) {
+      return {
+        rootElementId: data.rootElementId,
+        index: data.index,
+      };
+    }
+  }
+  return null;
+};
+
 export function readCanvasMdLockSceneSize(element: {
   customData?: Record<string, unknown> | null;
 }): boolean {
@@ -174,6 +243,49 @@ const getCanvasMdInitialSceneSize = (
       ? Math.round(frameHeight)
       : CANVAS_MD_DEFAULT_HEIGHT;
   return { width, height };
+};
+
+const createCanvasMdEmbeddableElement = (
+  markdown: string,
+  options: {
+    centerX: number;
+    centerY: number;
+    width: number;
+    height: number;
+    title?: string;
+    lockSceneSize?: boolean;
+    extraCustomData?: Record<string, unknown>;
+  },
+) => {
+  const mdPayload = buildCanvasMdPayload(markdown, {
+    title: options.title,
+    lockSceneSize: options.lockSceneSize !== false,
+    lockedSceneWidth: options.width,
+    lockedSceneHeight: options.height,
+  });
+
+  return newEmbeddableElement({
+    type: "embeddable",
+    x: options.centerX - options.width / 2,
+    y: options.centerY - options.height / 2,
+    width: options.width,
+    height: options.height,
+    link: null,
+    strokeColor: "transparent",
+    backgroundColor: "transparent",
+    fillStyle: "solid",
+    strokeWidth: 0,
+    strokeStyle: "solid",
+    roughness: 0,
+    opacity: 100,
+    angle: 0 as Radians,
+    roundness: null,
+    locked: false,
+    customData: {
+      [QINGHUI_CANVAS_MD_CUSTOM_DATA_KEY]: mdPayload,
+      ...(options.extraCustomData ?? {}),
+    },
+  });
 };
 
 /** 内容自适应后的最小场景尺寸 */
@@ -497,34 +609,12 @@ export function insertCanvasMdBlock(
     sceneFrame && Number.isFinite(sceneFrame.centerX) ? sceneFrame.centerX : x;
   const centerY =
     sceneFrame && Number.isFinite(sceneFrame.centerY) ? sceneFrame.centerY : y;
-  const shouldLockSceneSize = options?.lockSceneSize !== false;
-  const mdPayload = buildCanvasMdPayload(markdown, {
-    lockSceneSize: shouldLockSceneSize,
-    lockedSceneWidth: width,
-    lockedSceneHeight: height,
-  });
-
-  const element = newEmbeddableElement({
-    type: "embeddable",
-    x: centerX - width / 2,
-    y: centerY - height / 2,
+  const element = createCanvasMdEmbeddableElement(markdown, {
+    centerX,
+    centerY,
     width,
     height,
-    link: null,
-    /** 画布层不绘制外框，视觉由 HTML 卡片承担 */
-    strokeColor: "transparent",
-    backgroundColor: "transparent",
-    fillStyle: "solid",
-    strokeWidth: 0,
-    strokeStyle: "solid",
-    roughness: 0,
-    opacity: 100,
-    angle: 0 as Radians,
-    roundness: null,
-    locked: false,
-    customData: {
-      [QINGHUI_CANVAS_MD_CUSTOM_DATA_KEY]: mdPayload,
-    },
+    lockSceneSize: options?.lockSceneSize !== false,
   });
 
   api.updateScene({
@@ -536,6 +626,342 @@ export function insertCanvasMdBlock(
     captureUpdate: CaptureUpdateAction.IMMEDIATELY,
   });
 }
+
+const setCanvasMdShotSplitChildData = (
+  api: ExcalidrawImperativeAPI,
+  elementId: string,
+  data: CanvasMdShotSplitChildData | null,
+) => {
+  if (api.isDestroyed) {
+    return;
+  }
+  const el = api
+    .getSceneElements()
+    .find((item) => item.id === elementId && !item.isDeleted);
+  if (!el) {
+    return;
+  }
+  const nextCustomData =
+    el.customData && typeof el.customData === "object" ? { ...el.customData } : {};
+  if (data) {
+    nextCustomData[CANVAS_MD_SHOT_SPLIT_CHILD_DATA_KEY] = data;
+  } else {
+    delete nextCustomData[CANVAS_MD_SHOT_SPLIT_CHILD_DATA_KEY];
+  }
+  api.mutateElement(el, { customData: nextCustomData });
+};
+
+const buildCanvasMdShotSplitChildFrames = (
+  rootElement: NonDeleted<ExcalidrawEmbeddableElement>,
+): CanvasMdShotSplitChildFrame[] => {
+  const rootCenterY = rootElement.y + rootElement.height / 2;
+  const childCenterX =
+    rootElement.x +
+    rootElement.width +
+    CANVAS_MD_SHOT_SPLIT_X_GAP +
+    CANVAS_MD_SHOT_SPLIT_CHILD_WIDTH / 2;
+  const offsetBase = (CANVAS_MD_SHOT_SPLIT_CHILD_COUNT - 1) / 2;
+
+  return Array.from({ length: CANVAS_MD_SHOT_SPLIT_CHILD_COUNT }, (_, index) => ({
+    index,
+    centerX: childCenterX,
+    centerY:
+      rootCenterY +
+      (index - offsetBase) *
+        (CANVAS_MD_SHOT_SPLIT_CHILD_HEIGHT + CANVAS_MD_SHOT_SPLIT_Y_GAP),
+    width: CANVAS_MD_SHOT_SPLIT_CHILD_WIDTH,
+    height: CANVAS_MD_SHOT_SPLIT_CHILD_HEIGHT,
+    title: `镜头 ${index + 1}`,
+  }));
+};
+
+const createCanvasMdShotSplitChildEmbeddable = (
+  rootElementId: string,
+  childFrame: CanvasMdShotSplitChildFrame,
+) =>
+  createCanvasMdEmbeddableElement("", {
+    centerX: childFrame.centerX,
+    centerY: childFrame.centerY,
+    width: childFrame.width,
+    height: childFrame.height,
+    title: childFrame.title,
+    lockSceneSize: true,
+    extraCustomData: {
+      [CANVAS_MD_SHOT_SPLIT_CHILD_DATA_KEY]: {
+        rootElementId,
+        index: childFrame.index,
+      } satisfies CanvasMdShotSplitChildData,
+    },
+  });
+
+const finishCanvasMdShotSplitMock = (
+  api: ExcalidrawImperativeAPI,
+  rootElementId: string,
+) => {
+  const timer = canvasMdShotSplitTimers.get(rootElementId);
+  if (!timer) {
+    return;
+  }
+  if (timer.timeoutId) {
+    clearTimeout(timer.timeoutId);
+  }
+  canvasMdShotSplitTimers.delete(rootElementId);
+
+  const rootElement = api
+    .getSceneElements()
+    .find((item) => item.id === rootElementId && !item.isDeleted);
+  if (!rootElement || !isQinghuiCanvasMdEmbeddableElement(rootElement)) {
+    return;
+  }
+
+  for (const placeholderId of timer.placeholderIds) {
+    removeDesignAssistantCanvasPlaceholder(api, placeholderId);
+  }
+
+  const currentElements = api.getSceneElements();
+
+  const mdChildren = timer.childFrames.map((childFrame) =>
+    createCanvasMdShotSplitChildEmbeddable(rootElementId, childFrame),
+  );
+
+  api.updateScene({
+    elements: [
+      ...currentElements,
+      ...mdChildren,
+    ],
+    appState: {
+      ...api.getAppState(),
+      selectedElementIds: { [rootElementId]: true },
+    },
+    captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+  });
+};
+
+const clearCanvasMdShotSplitMockRun = (
+  api: ExcalidrawImperativeAPI,
+  rootElementId: string,
+) => {
+  const timer = canvasMdShotSplitTimers.get(rootElementId);
+  if (timer) {
+    if (timer.timeoutId) {
+      clearTimeout(timer.timeoutId);
+    }
+    canvasMdShotSplitTimers.delete(rootElementId);
+    for (const placeholderId of timer.placeholderIds) {
+      removeDesignAssistantCanvasPlaceholder(api, placeholderId);
+    }
+  }
+
+  const sceneElements = api.getSceneElements();
+  const childIds = new Set<string>();
+  const legacyArrowIds = new Set<string>();
+
+  for (const item of sceneElements) {
+    if (item.isDeleted) {
+      continue;
+    }
+    const childData = readCanvasMdShotSplitChildData(item);
+    if (childData?.rootElementId === rootElementId) {
+      childIds.add(item.id);
+    }
+  }
+
+  for (const item of sceneElements) {
+    if (
+      !item.isDeleted &&
+      item.type === "arrow" &&
+      (item.startBinding?.elementId === rootElementId ||
+        item.endBinding?.elementId === rootElementId ||
+        (item.startBinding?.elementId &&
+          childIds.has(item.startBinding.elementId)) ||
+        (item.endBinding?.elementId && childIds.has(item.endBinding.elementId)))
+    ) {
+      legacyArrowIds.add(item.id);
+    }
+  }
+
+  if (childIds.size === 0 && legacyArrowIds.size === 0) {
+    return;
+  }
+
+  const nextElements = sceneElements
+    .filter(
+      (item) => !childIds.has(item.id) && !legacyArrowIds.has(item.id),
+    )
+    .map((item) => {
+      if (item.id !== rootElementId || !item.boundElements?.length) {
+        return item;
+      }
+      const nextBoundElements = item.boundElements.filter(
+        (bound) => !legacyArrowIds.has(bound.id),
+      );
+      return nextBoundElements.length === item.boundElements.length
+        ? item
+        : newElementWith(item, { boundElements: nextBoundElements });
+    });
+
+  api.updateScene({
+    elements: nextElements,
+    appState: {
+      ...api.getAppState(),
+      selectedElementIds: { [rootElementId]: true },
+    },
+    captureUpdate: CaptureUpdateAction.IMMEDIATELY,
+  });
+};
+
+const pruneCanvasMdShotSplitTimerForDeletedChildren = (
+  deletedChildren: readonly (ExcalidrawElement & {
+    customData?: Record<string, unknown> | null;
+  })[],
+) => {
+  for (const child of deletedChildren) {
+    const childData = readCanvasMdShotSplitChildData(child);
+    if (!childData) {
+      continue;
+    }
+    const timer = canvasMdShotSplitTimers.get(childData.rootElementId);
+    if (!timer) {
+      continue;
+    }
+    canvasMdShotSplitTimers.set(childData.rootElementId, {
+      ...timer,
+      placeholderIds: timer.placeholderIds.filter((id) => id !== child.id),
+      childFrames: timer.childFrames.filter(
+        (frame) => frame.index !== childData.index,
+      ),
+    });
+  }
+};
+
+const cleanupDeletedCanvasMdShotSplitChildren = (
+  api: ExcalidrawImperativeAPI,
+) => {
+  if (api.isDestroyed) {
+    return;
+  }
+
+  const elements = api.getSceneElementsIncludingDeleted();
+  const deletedChildren = elements.filter(
+    (item) => item.isDeleted && readCanvasMdShotSplitChildData(item),
+  );
+  if (deletedChildren.length === 0) {
+    return;
+  }
+  pruneCanvasMdShotSplitTimerForDeletedChildren(deletedChildren);
+};
+
+export function startCanvasMdShotSplitMock(
+  api: ExcalidrawImperativeAPI,
+  rootElementId: string,
+): void {
+  if (api.isDestroyed) {
+    return;
+  }
+  if (canvasMdShotSplitTimers.has(rootElementId)) {
+    return;
+  }
+
+  const rootElement = api
+    .getSceneElements()
+    .find((item) => item.id === rootElementId && !item.isDeleted);
+  if (!rootElement || !isQinghuiCanvasMdEmbeddableElement(rootElement)) {
+    return;
+  }
+
+  clearCanvasMdShotSplitMockRun(api, rootElementId);
+
+  const childFrames = buildCanvasMdShotSplitChildFrames(rootElement);
+  canvasMdShotSplitTimers.set(rootElementId, {
+    timeoutId: null,
+    placeholderIds: [],
+    childFrames,
+  });
+
+  void (async () => {
+    try {
+      const placeholderIds: string[] = [];
+      for (const childFrame of childFrames) {
+        const placeholderId = await insertDesignAssistantGeneratingPlaceholder(
+          api,
+          "1:1",
+          undefined,
+          {
+            centerX: childFrame.centerX,
+            centerY: childFrame.centerY,
+            width: childFrame.width,
+            height: childFrame.height,
+          },
+        );
+        if (!placeholderId) {
+          throw new Error("placeholder insert failed");
+        }
+        setCanvasMdShotSplitChildData(api, placeholderId, {
+          rootElementId,
+          index: childFrame.index,
+        });
+        placeholderIds.push(placeholderId);
+      }
+
+      const liveRootElement = api
+        .getSceneElements()
+        .find((item) => item.id === rootElementId && !item.isDeleted);
+      if (
+        !liveRootElement ||
+        !isQinghuiCanvasMdEmbeddableElement(liveRootElement) ||
+        !canvasMdShotSplitTimers.has(rootElementId)
+      ) {
+        for (const placeholderId of placeholderIds) {
+          removeDesignAssistantCanvasPlaceholder(api, placeholderId);
+        }
+        return;
+      }
+
+      const timeoutId = setTimeout(() => {
+        finishCanvasMdShotSplitMock(api, rootElementId);
+      }, CANVAS_MD_SHOT_SPLIT_DELAY_MS);
+
+      canvasMdShotSplitTimers.set(rootElementId, {
+        timeoutId,
+        placeholderIds,
+        childFrames,
+      });
+    } catch {
+      clearCanvasMdShotSplitMockRun(api, rootElementId);
+    }
+  })();
+}
+
+export function isCanvasMdShotSplitMockRunning(
+  api: ExcalidrawImperativeAPI | null,
+  rootElementId: string,
+): boolean {
+  if (!api || api.isDestroyed || !rootElementId.trim()) {
+    return false;
+  }
+  if (canvasMdShotSplitTimers.has(rootElementId)) {
+    return true;
+  }
+  return api.getSceneElements().some((item) => {
+    if (item.isDeleted) {
+      return false;
+    }
+    const childData = readCanvasMdShotSplitChildData(item);
+    return childData?.rootElementId === rootElementId && item.type === "image";
+  });
+}
+
+export const ensureCanvasMdShotSplitCleanupSubscription = (
+  api: ExcalidrawImperativeAPI | null,
+) => {
+  if (!api || api.isDestroyed || canvasMdShotSplitCleanupSubscriptions.has(api)) {
+    return;
+  }
+  canvasMdShotSplitCleanupSubscriptions.add(api);
+  api.onChange(() => {
+    cleanupDeletedCanvasMdShotSplitChildren(api);
+  });
+};
 
 export function updateCanvasMdMarkdown(
   api: ExcalidrawImperativeAPI,

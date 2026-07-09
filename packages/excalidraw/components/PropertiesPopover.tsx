@@ -66,13 +66,17 @@ export const PropertiesPopover = React.forwardRef<
           onOpenAutoFocus={(e) => {
             // prevent auto-focus on touch devices to avoid keyboard popup
             if (preventAutoFocusOnTouch && editorInterface.isTouchScreen) {
-              e.preventDefault();
+              if (e.cancelable) {
+                e.preventDefault();
+              }
             }
           }}
           onCloseAutoFocus={(e) => {
             e.stopPropagation();
             // prevents focusing the trigger
-            e.preventDefault();
+            if (e.cancelable) {
+              e.preventDefault();
+            }
 
             // return focus to excalidraw container unless
             // user focuses an interactive element, such as a button, or

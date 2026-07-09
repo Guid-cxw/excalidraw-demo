@@ -22,7 +22,12 @@ import {
   getOmitSidesForEditorInterface,
   canResizeFromSides,
 } from "./transformHandles";
-import { isImageElement, isLinearElement } from "./typeChecks";
+import {
+  isDesignAssistantEmbeddableVideoElement,
+  isImageElement,
+  isLinearElement,
+  isQinghuiCanvasMdEmbeddableElement,
+} from "./typeChecks";
 
 import type {
   TransformHandleType,
@@ -40,11 +45,12 @@ const isInsideTransformHandle = (
   transformHandle: TransformHandle,
   x: number,
   y: number,
+  hitSlop = 0,
 ) =>
-  x >= transformHandle[0] &&
-  x <= transformHandle[0] + transformHandle[2] &&
-  y >= transformHandle[1] &&
-  y <= transformHandle[1] + transformHandle[3];
+  x >= transformHandle[0] - hitSlop &&
+  x <= transformHandle[0] + transformHandle[2] + hitSlop &&
+  y >= transformHandle[1] - hitSlop &&
+  y <= transformHandle[1] + transformHandle[3] + hitSlop;
 
 export const resizeTest = <Point extends GlobalPoint | LocalPoint>(
   element: NonDeletedExcalidrawElement,
@@ -60,6 +66,12 @@ export const resizeTest = <Point extends GlobalPoint | LocalPoint>(
     return false;
   }
 
+  const hasTightTransformHandles =
+    isImageElement(element) ||
+    isDesignAssistantEmbeddableVideoElement(element) ||
+    isQinghuiCanvasMdEmbeddableElement(element);
+  const transformHandleHitSlop = hasTightTransformHandles ? 2 / zoom.value : 0;
+
   const { rotation: rotationTransformHandle, ...transformHandles } =
     getTransformHandles(
       element,
@@ -71,7 +83,12 @@ export const resizeTest = <Point extends GlobalPoint | LocalPoint>(
 
   if (
     rotationTransformHandle &&
-    isInsideTransformHandle(rotationTransformHandle, x, y)
+    isInsideTransformHandle(
+      rotationTransformHandle,
+      x,
+      y,
+      transformHandleHitSlop,
+    )
   ) {
     return "rotation" as TransformHandleType;
   }
@@ -82,7 +99,12 @@ export const resizeTest = <Point extends GlobalPoint | LocalPoint>(
     if (!transformHandle) {
       return false;
     }
-    return isInsideTransformHandle(transformHandle, x, y);
+    return isInsideTransformHandle(
+      transformHandle,
+      x,
+      y,
+      transformHandleHitSlop,
+    );
   });
 
   if (filter.length > 0) {
@@ -97,7 +119,7 @@ export const resizeTest = <Point extends GlobalPoint | LocalPoint>(
 
     // do not resize from the sides for linear elements with only two points
     if (!(isLinearElement(element) && element.points.length <= 2)) {
-      const SPACING = isImageElement(element)
+      const SPACING = hasTightTransformHandles
         ? 0
         : SIDE_RESIZING_THRESHOLD / zoom.value;
       const ZOOMED_SIDE_RESIZING_THRESHOLD =

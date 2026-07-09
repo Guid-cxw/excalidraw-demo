@@ -8,5 +8,6 @@ export * from "./designAssistantCanvasVideoIcons";
 export * from "./designAssistantComposerIcons";
 export * from "./designAssistantDialogIcons";
 export * from "./designAssistantImageAdjustIcons";
+export * from "./homeEntryHeaderIcons";
 export * from "./homeEntryIcons";
 export type { IconProps } from "./types";

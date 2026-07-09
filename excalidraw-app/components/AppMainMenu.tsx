@@ -6,7 +6,10 @@ import {
 import { ImageIcon } from "@excalidraw/excalidraw/components/icons";
 import React from "react";
 
+import type { Theme } from "@excalidraw/element/types";
+
 import { redirectToHomeEntry } from "../lib/home-entry/homeEntryNav";
+import { organizeCanvasElementsByMediaType } from "../lib/app/canvasOrganizeElements";
 
 // import {
 //   loginIcon,
@@ -16,14 +19,40 @@ import { redirectToHomeEntry } from "../lib/home-entry/homeEntryNav";
 
 // import { isDevEnv } from "@excalidraw/common";
 
-import type { Theme } from "@excalidraw/element/types";
-
-import { HomeNavIcon } from "./icons";
+import { CanvasOrganizeIcon, HomeNavIcon } from "./icons";
 
 // import { LanguageList } from "../app-language/LanguageList";
 // import { isExcalidrawPlusSignedUser } from "../app_constants";
 
 // import { saveDebugState } from "./DebugCanvas";
+
+const AppMainMenuOrganizeItem = () => {
+  const excalidrawAPI = useExcalidrawAPI();
+
+  return (
+    <MainMenu.Item
+      icon={<CanvasOrganizeIcon size={16} />}
+      onSelect={() => {
+        if (!excalidrawAPI || excalidrawAPI.isDestroyed) {
+          return;
+        }
+        const { arrangedCount } =
+          organizeCanvasElementsByMediaType(excalidrawAPI);
+        if (arrangedCount === 0) {
+          excalidrawAPI.setToast({
+            message: "没有可整理的画布内容",
+            variant: "warning",
+            closable: true,
+          });
+        }
+      }}
+      data-testid="canvas-organize-button"
+      aria-label="优化布局"
+    >
+      优化布局
+    </MainMenu.Item>
+  );
+};
 
 const AppMainMenuImportItem = () => {
   const { t } = useI18n();
@@ -72,6 +101,7 @@ export const AppMainMenu: React.FC<{
       {/* <MainMenu.DefaultItems.CommandPalette className="highlighted" /> */}
       <MainMenu.DefaultItems.SearchMenu />
       <MainMenu.DefaultItems.Help />
+      <AppMainMenuOrganizeItem />
       {/* <MainMenu.DefaultItems.ClearCanvas /> */}
       {/* <MainMenu.Separator />
       <MainMenu.ItemLink

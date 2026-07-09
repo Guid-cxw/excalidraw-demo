@@ -14,8 +14,17 @@ export type DesignAssistantFooterAttachment = {
   removeChip: (chipEl: HTMLElement) => void;
 };
 
-export function truncateFileName(name: string, maxLength = 16): string {
+function stripFileExtension(name: string): string {
   const trimmedName = name.trim();
+  const lastDotIndex = trimmedName.lastIndexOf(".");
+  if (lastDotIndex <= 0 || lastDotIndex === trimmedName.length - 1) {
+    return trimmedName;
+  }
+  return trimmedName.slice(0, lastDotIndex);
+}
+
+export function truncateFileName(name: string, maxLength = 16): string {
+  const trimmedName = stripFileExtension(name);
   if (trimmedName.length <= maxLength) {
     return trimmedName;
   }
@@ -28,7 +37,7 @@ export function snapshotComposerSegments(
   const segments: UserMessageSegment[] = [];
   const pushText = (raw: string) => {
     const s = raw.replace(/\u200b/g, "").replace(/\s+\n/g, "\n");
-    if (s.length === 0) {
+    if (s.trim().length === 0) {
       return;
     }
     const last = segments[segments.length - 1];
@@ -177,7 +186,7 @@ export function getComposerDraftText(composer: HTMLElement): string {
 }
 
 /** 输入区纯文字上限（附件 / MD 胶囊不计入） */
-export const COMPOSER_MAX_TEXT_LENGTH = 1200;
+export const COMPOSER_MAX_TEXT_LENGTH = 1000;
 
 /** 当前选区内纯文字长度（不含附件 / MD 胶囊） */
 export function getComposerSelectedTextLength(composer: HTMLElement): number {
@@ -269,6 +278,9 @@ export function shouldPreventComposerTextInput(
   }
 
   const inputType = event.inputType;
+  if (!inputType) {
+    return false;
+  }
   if (
     inputType === "insertCompositionText" ||
     inputType.startsWith("delete") ||
@@ -303,24 +315,324 @@ export type ComposerDraftSyncResult = {
   videoFileChipCount: number;
 };
 
+type ComposerDraftDomState = ComposerDraftSyncResult & {
+  textEmpty: boolean;
+  inlineMdChipCount: number;
+  needsChipOrderNormalization: boolean;
+};
+
+function collectComposerDraftDomState(
+  composer: HTMLElement,
+): ComposerDraftDomState {
+  const textParts: string[] = [];
+  let hasSegment = false;
+  let textSegmentsAllBlank = true;
+  let inlineImageChipCount = 0;
+  let inlineMdChipCount = 0;
+  let videoFileChipCount = 0;
+
+  const pushText = (raw: string) => {
+    const s = raw.replace(/\u200b/g, "").replace(/\s+\n/g, "\n");
+    if (s.length === 0) {
+      return;
+    }
+    hasSegment = true;
+    textParts.push(s);
+    if (s.trim().length > 0) {
+      textSegmentsAllBlank = false;
+    }
+  };
+
+  const markNonTextSegment = () => {
+    hasSegment = true;
+    textSegmentsAllBlank = false;
+  };
+
+  const walk = (node: Node) => {
+    if (node.nodeType === Node.TEXT_NODE) {
+      pushText(node.textContent ?? "");
+      return;
+    }
+    if (node.nodeType !== Node.ELEMENT_NODE) {
+      return;
+    }
+    const el = node as HTMLElement;
+    if (el.classList.contains("design-assistant__composer-caret-tail")) {
+      for (
+        let childNode = el.firstChild;
+        childNode;
+        childNode = childNode.nextSibling
+      ) {
+        walk(childNode);
+      }
+      return;
+    }
+    if (el.classList.contains("design-assistant__inline-image-chip")) {
+      inlineImageChipCount += 1;
+      if (
+        el.classList.contains("design-assistant__inline-image-chip--loading") ||
+        el.classList.contains("design-assistant__inline-image-chip--ghost")
+      ) {
+        return;
+      }
+      if (readComposerChipMediaType(el) === "video") {
+        videoFileChipCount += 1;
+      }
+      const viewPath =
+        el.getAttribute("data-da-view-path")?.trim() ??
+        el.dataset.daViewPath?.trim() ??
+        "";
+      if (viewPath) {
+        markNonTextSegment();
+      }
+      return;
+    }
+    if (el.classList.contains("design-assistant__inline-md-chip")) {
+      inlineMdChipCount += 1;
+      if (el.classList.contains("design-assistant__inline-md-chip--ghost")) {
+        return;
+      }
+      const mdName =
+        el.getAttribute("data-da-md-name")?.trim() ??
+        el.dataset.daMdName?.trim() ??
+        "";
+      const mdTxt =
+        el.getAttribute("data-da-md-txt") ?? el.dataset.daMdTxt ?? "";
+      if (mdName || mdTxt) {
+        markNonTextSegment();
+      }
+      return;
+    }
+    for (
+      let childNode = el.firstChild;
+      childNode;
+      childNode = childNode.nextSibling
+    ) {
+      walk(childNode);
+    }
+  };
+
+  for (
+    let childNode = composer.firstChild;
+    childNode;
+    childNode = childNode.nextSibling
+  ) {
+    walk(childNode);
+  }
+
+  let seenTextBeforeInlineChip = false;
+  let hasTextBeforeInlineChip = false;
+  let seenMdChip = false;
+  let hasMdChipBeforeImageChip = false;
+  for (const child of composer.childNodes) {
+    if (child instanceof HTMLElement && isComposerInlineChip(child)) {
+      if (seenTextBeforeInlineChip) {
+        hasTextBeforeInlineChip = true;
+      }
+      if (isInlineMdChip(child)) {
+        seenMdChip = true;
+      } else if (isInlineImageChip(child) && seenMdChip) {
+        hasMdChipBeforeImageChip = true;
+      }
+      continue;
+    }
+    if (child instanceof HTMLElement && isComposerCaretTail(child)) {
+      const text = (child.textContent ?? "").replace(/\u200b/g, "");
+      if (text.length > 0) {
+        seenTextBeforeInlineChip = true;
+      }
+      continue;
+    }
+    const text = (child.textContent ?? "").replace(/\u200b/g, "");
+    if (text.length > 0) {
+      seenTextBeforeInlineChip = true;
+    }
+  }
+
+  const textEmpty = !hasSegment || textSegmentsAllBlank;
+  return {
+    draftText: textParts.join(""),
+    showPlaceholder:
+      textEmpty && inlineImageChipCount === 0 && inlineMdChipCount === 0,
+    inlineImageChipCount,
+    videoFileChipCount,
+    textEmpty,
+    inlineMdChipCount,
+    needsChipOrderNormalization:
+      hasTextBeforeInlineChip || hasMdChipBeforeImageChip,
+  };
+}
+
+type ComposerSelectionSnapshot = {
+  hadFocus: boolean;
+  textOffset: number | null;
+};
+
+function captureComposerSelectionSnapshot(
+  composer: HTMLElement,
+  savedRangeRef: { current: Range | null },
+): ComposerSelectionSnapshot {
+  const hadFocus = document.activeElement === composer;
+  if (!hadFocus) {
+    return { hadFocus: false, textOffset: null };
+  }
+
+  const sel = window.getSelection();
+  if (sel?.rangeCount) {
+    const range = sel.getRangeAt(0);
+    if (
+      composer.contains(range.commonAncestorContainer) &&
+      composer.contains(range.startContainer)
+    ) {
+      savedRangeRef.current = range.cloneRange();
+    }
+  }
+
+  const textOffset =
+    getComposerTextOffsetForActiveSelection(composer) ??
+    getComposerTextOffsetForCollapsedRange(composer, savedRangeRef.current);
+
+  return { hadFocus: true, textOffset };
+}
+
+/** 选区是否落在可编辑文字区（非 composer 元素级、非胶囊内部） */
+export function isComposerSelectionValid(composer: HTMLElement): boolean {
+  const sel = window.getSelection();
+  if (!sel?.rangeCount) {
+    return false;
+  }
+  const range = sel.getRangeAt(0);
+  if (
+    !range.startContainer.isConnected ||
+    !composer.contains(range.startContainer)
+  ) {
+    return false;
+  }
+
+  // replaceChildren 后浏览器常把选区落在 composer 元素级（胶囊之前）
+  if (range.startContainer === composer) {
+    return false;
+  }
+
+  const chipAncestor =
+    range.startContainer instanceof Element
+      ? range.startContainer.closest(
+          ".design-assistant__inline-image-chip, .design-assistant__inline-md-chip",
+        )
+      : range.startContainer.parentElement?.closest(
+          ".design-assistant__inline-image-chip, .design-assistant__inline-md-chip",
+        );
+  if (chipAncestor) {
+    return false;
+  }
+
+  return true;
+}
+
+function restoreComposerSelectionAfterDomMutation(
+  composer: HTMLElement,
+  snapshot: ComposerSelectionSnapshot,
+  savedRangeRef: { current: Range | null },
+): void {
+  if (!snapshot.hadFocus) {
+    return;
+  }
+
+  if (
+    document.activeElement === composer &&
+    isComposerSelectionValid(composer)
+  ) {
+    return;
+  }
+
+  const draftText = getComposerDraftText(composer);
+  const textOffset = snapshot.textOffset ?? 0;
+
+  if (
+    draftText.length > 0 &&
+    focusComposerTextOffset(composer, savedRangeRef, textOffset)
+  ) {
+    return;
+  }
+
+  focusComposerAtTextStartOrCaretTail(composer, savedRangeRef);
+}
+
+function scheduleComposerSelectionRestore(
+  composer: HTMLElement,
+  snapshot: ComposerSelectionSnapshot,
+  savedRangeRef: { current: Range | null },
+): void {
+  restoreComposerSelectionAfterDomMutation(
+    composer,
+    snapshot,
+    savedRangeRef,
+  );
+  requestAnimationFrame(() => {
+    restoreComposerSelectionAfterDomMutation(
+      composer,
+      snapshot,
+      savedRangeRef,
+    );
+  });
+}
+
 /** 归一化 DOM、截断超长文字并刷新滚动；返回同步后的输入区状态 */
 export function applyComposerDraftSync(
   composer: HTMLElement,
   savedRangeRef: { current: Range | null },
+  options?: { skipCaretScroll?: boolean },
 ): ComposerDraftSyncResult {
-  normalizeComposerTextWhenEmpty(composer, savedRangeRef);
-  normalizeComposerChipsBeforeText(composer, savedRangeRef);
-  enforceComposerMaxTextLength(
+  const selectionSnapshot = captureComposerSelectionSnapshot(
     composer,
-    COMPOSER_MAX_TEXT_LENGTH,
     savedRangeRef,
   );
-  scrollComposerCaretIntoView(composer);
+  let domMutated = false;
+  let state = collectComposerDraftDomState(composer);
+
+  if (
+    state.textEmpty &&
+    normalizeComposerTextWhenEmpty(composer, savedRangeRef)
+  ) {
+    domMutated = true;
+    state = collectComposerDraftDomState(composer);
+  }
+  if (
+    state.needsChipOrderNormalization &&
+    normalizeComposerChipsBeforeText(composer)
+  ) {
+    domMutated = true;
+    state = collectComposerDraftDomState(composer);
+  }
+  if (
+    state.draftText.length > COMPOSER_MAX_TEXT_LENGTH &&
+    enforceComposerMaxTextLength(
+      composer,
+      COMPOSER_MAX_TEXT_LENGTH,
+      savedRangeRef,
+    )
+  ) {
+    domMutated = true;
+    state = collectComposerDraftDomState(composer);
+  }
+
+  if (domMutated && selectionSnapshot.hadFocus) {
+    scheduleComposerSelectionRestore(
+      composer,
+      selectionSnapshot,
+      savedRangeRef,
+    );
+  }
+
+  if (!options?.skipCaretScroll) {
+    scrollComposerCaretIntoView(composer);
+  }
+
   return {
-    draftText: getComposerDraftText(composer),
-    showPlaceholder: shouldShowComposerPlaceholder(composer),
-    inlineImageChipCount: countComposerInlineImageChips(composer),
-    videoFileChipCount: countComposerVideoFileChips(composer),
+    draftText: state.draftText,
+    showPlaceholder: state.showPlaceholder,
+    inlineImageChipCount: state.inlineImageChipCount,
+    videoFileChipCount: state.videoFileChipCount,
   };
 }
 
@@ -339,6 +651,36 @@ function ensureComposerCaretTail(composer: HTMLElement): HTMLElement {
     tail.appendChild(document.createTextNode("\u200b"));
     composer.appendChild(tail);
   }
+  return tail;
+}
+
+/**
+ * 合并多个 caret-tail / 散落文字为「胶囊 + 单文字节点 + 单 caret-tail」，
+ * 避免去重 tail 时删掉落在较早 caret-tail 内的用户输入。
+ */
+function ensureSingleComposerCaretTail(composer: HTMLElement): HTMLElement {
+  const tails = Array.from(
+    composer.querySelectorAll<HTMLElement>(`.${COMPOSER_CARET_TAIL_CLASS}`),
+  );
+  if (tails.length === 1) {
+    return tails[0]!;
+  }
+  if (tails.length === 0) {
+    return ensureComposerCaretTail(composer);
+  }
+
+  const draftText = getComposerDraftText(composer);
+  for (const child of [...composer.childNodes]) {
+    if (child instanceof HTMLElement && isComposerInlineChip(child)) {
+      continue;
+    }
+    child.remove();
+  }
+  if (draftText) {
+    composer.appendChild(document.createTextNode(draftText));
+  }
+  const tail = createComposerCaretTailElement();
+  composer.appendChild(tail);
   return tail;
 }
 
@@ -372,9 +714,12 @@ export function normalizeComposerTextWhenEmpty(
     composer.appendChild(chip);
   }
 
-  if (hadFocus && savedRangeRef) {
+  const hasChips = imageChips.length > 0 || mdChips.length > 0;
+  if (hasChips || hadFocus) {
     const tail = ensureComposerCaretTail(composer);
-    focusCaretInTail(tail, savedRangeRef);
+    if (hadFocus && savedRangeRef) {
+      focusCaretInTail(tail, savedRangeRef);
+    }
   }
 
   return true;
@@ -849,7 +1194,61 @@ export function focusCaretAfterRemovingComposerChip(
   composer: HTMLElement,
   savedRangeRef: { current: Range | null },
   insertAfter: Node | null,
+  insertBefore?: Node | null,
+  preferredRange?: Range | null,
 ) {
+  const sel = window.getSelection();
+  if (!sel) {
+    return;
+  }
+
+  if (
+    preferredRange &&
+    composer.contains(preferredRange.commonAncestorContainer) &&
+    composer.contains(preferredRange.startContainer) &&
+    composer.contains(preferredRange.endContainer)
+  ) {
+    try {
+      composer.focus({ preventScroll: true });
+      sel.removeAllRanges();
+      sel.addRange(preferredRange);
+      savedRangeRef.current = preferredRange.cloneRange();
+      scrollComposerCaretIntoView(composer);
+      return;
+    } catch {
+      // Range may have become stale while the chip DOM was removed.
+    }
+  }
+
+  const placeCaretAroundNode = (node: Node, offset: number) => {
+    const range = document.createRange();
+    range.setStart(node, offset);
+    range.collapse(true);
+    composer.focus({ preventScroll: true });
+    sel.removeAllRanges();
+    sel.addRange(range);
+    savedRangeRef.current = range.cloneRange();
+    scrollComposerCaretIntoView(composer);
+  };
+
+  if (
+    insertAfter?.isConnected &&
+    insertAfter.nodeType === Node.TEXT_NODE &&
+    insertAfter.textContent
+  ) {
+    placeCaretAroundNode(insertAfter, insertAfter.textContent.length);
+    return;
+  }
+
+  if (
+    insertBefore?.isConnected &&
+    insertBefore.nodeType === Node.TEXT_NODE &&
+    insertBefore.textContent
+  ) {
+    placeCaretAroundNode(insertBefore, 0);
+    return;
+  }
+
   let tail: HTMLElement | null = null;
   if (insertAfter instanceof HTMLElement && !isComposerCaretTail(insertAfter)) {
     const maybeTail = insertAfter.nextElementSibling;
@@ -860,6 +1259,19 @@ export function focusCaretAfterRemovingComposerChip(
       tail.className = "design-assistant__composer-caret-tail";
       tail.appendChild(document.createTextNode("\u200b"));
       insertAfter.after(tail);
+    }
+  } else if (
+    insertBefore instanceof HTMLElement &&
+    !isComposerCaretTail(insertBefore)
+  ) {
+    const maybeTail = insertBefore.previousElementSibling;
+    if (maybeTail instanceof HTMLElement && isComposerCaretTail(maybeTail)) {
+      tail = maybeTail;
+    } else {
+      tail = document.createElement("span");
+      tail.className = "design-assistant__composer-caret-tail";
+      tail.appendChild(document.createTextNode("\u200b"));
+      insertBefore.before(tail);
     }
   } else {
     tail = composer.querySelector<HTMLElement>(
@@ -936,16 +1348,30 @@ export function composerHasTextBeforeInlineImageChip(
   return false;
 }
 
-/** 将所有附件 chip 移到最前（保持添加顺序），文字与 caret-tail 置于其后 */
-export function normalizeComposerChipsBeforeText(
-  composer: HTMLElement,
-  savedRangeRef?: { current: Range | null },
-): boolean {
-  if (!composerHasTextBeforeInlineImageChip(composer)) {
+/** MD 胶囊是否出现在任一图片胶囊之前（顺序错误） */
+function composerHasMdChipBeforeImageChip(composer: HTMLElement): boolean {
+  let seenMd = false;
+  for (const child of composer.childNodes) {
+    if (child instanceof HTMLElement && isInlineMdChip(child)) {
+      seenMd = true;
+      continue;
+    }
+    if (child instanceof HTMLElement && isInlineImageChip(child) && seenMd) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** 将所有附件 chip 移到最前（图片在前、MD 在后），文字与 caret-tail 置于其后 */
+export function normalizeComposerChipsBeforeText(composer: HTMLElement): boolean {
+  if (
+    !composerHasTextBeforeInlineImageChip(composer) &&
+    !composerHasMdChipBeforeImageChip(composer)
+  ) {
     return false;
   }
 
-  const hadFocus = document.activeElement === composer;
   const imageChips = listComposerInlineImageChips(composer);
   const mdChips = listComposerInlineMdChips(composer);
   const draftText = getComposerDraftText(composer);
@@ -963,10 +1389,6 @@ export function normalizeComposerChipsBeforeText(
   const tail = createComposerCaretTailElement();
   composer.appendChild(tail);
 
-  if (hadFocus && savedRangeRef) {
-    focusCaretInTail(tail, savedRangeRef);
-  }
-
   return true;
 }
 
@@ -983,7 +1405,7 @@ function findComposerAttachmentChipInsertBefore(
 }
 
 /**
- * 在输入区最前（已有附件之后）插入附件 chip；新附件按添加顺序排在已有附件之后、文字之前。
+ * 在输入区最前插入图片/视频 chip：排在已有图片之后、MD 胶囊与文字之前。
  */
 export function insertComposerAttachmentChip(
   composer: HTMLElement,
@@ -996,25 +1418,22 @@ export function insertComposerAttachmentChip(
   if (lastChip) {
     lastChip.after(chip);
   } else {
-    const insertBefore = findComposerAttachmentChipInsertBefore(composer);
-    if (insertBefore) {
-      composer.insertBefore(chip, insertBefore);
+    const firstMdChip = listComposerInlineMdChips(composer)[0] ?? null;
+    if (firstMdChip) {
+      composer.insertBefore(chip, firstMdChip);
     } else {
-      composer.appendChild(chip);
+      const insertBefore = findComposerAttachmentChipInsertBefore(composer);
+      if (insertBefore) {
+        composer.insertBefore(chip, insertBefore);
+      } else {
+        composer.appendChild(chip);
+      }
     }
   }
 
-  normalizeComposerChipsBeforeText(composer, savedRangeRef);
+  normalizeComposerChipsBeforeText(composer);
 
-  composer
-    .querySelectorAll<HTMLElement>(`.${COMPOSER_CARET_TAIL_CLASS}`)
-    .forEach((tail, index, tails) => {
-      if (index < tails.length - 1) {
-        tail.remove();
-      }
-    });
-
-  const tail = ensureComposerCaretTail(composer);
+  const tail = ensureSingleComposerCaretTail(composer);
 
   if (options?.focusComposer !== false) {
     composer.focus({ preventScroll: true });
@@ -1266,17 +1685,9 @@ export function insertComposerMdChip(
     }
   }
 
-  normalizeComposerChipsBeforeText(composer, savedRangeRef);
+  normalizeComposerChipsBeforeText(composer);
 
-  composer
-    .querySelectorAll<HTMLElement>(`.${COMPOSER_CARET_TAIL_CLASS}`)
-    .forEach((tail, index, tails) => {
-      if (index < tails.length - 1) {
-        tail.remove();
-      }
-    });
-
-  const tail = ensureComposerCaretTail(composer);
+  const tail = ensureSingleComposerCaretTail(composer);
 
   if (options?.focusComposer !== false) {
     composer.focus({ preventScroll: true });
@@ -1397,20 +1808,138 @@ export function focusCaretInTail(
   if (!textNode || textNode.nodeType !== Node.TEXT_NODE) {
     return;
   }
-  const sel = window.getSelection();
-  if (!sel) {
+  const composer = tail.closest<HTMLElement>(".design-assistant__editable");
+  if (!composer) {
     return;
   }
-  const nr = document.createRange();
-  nr.setStart(textNode, textNode.textContent?.length ?? 0);
-  nr.collapse(true);
-  sel.removeAllRanges();
-  sel.addRange(nr);
-  savedRangeRef.current = nr.cloneRange();
-  const composer = tail.closest<HTMLElement>(".design-assistant__editable");
-  if (composer) {
-    scrollComposerCaretIntoView(composer);
+  const offset = textNode.textContent?.length ?? 0;
+  applyComposerCollapsedRange(composer, textNode, offset, savedRangeRef);
+}
+
+function getComposerTextOffsetForCollapsedRange(
+  composer: HTMLElement,
+  range: Range | null | undefined,
+): number | null {
+  if (!range || !range.collapsed || !composer.contains(range.startContainer)) {
+    return null;
   }
+
+  if (range.startContainer === composer) {
+    let offset = 0;
+    const endIndex = Math.min(range.startOffset, composer.childNodes.length);
+    for (let i = 0; i < endIndex; i++) {
+      const child = composer.childNodes[i];
+      if (!child) {
+        continue;
+      }
+      const probe = document.createElement("div");
+      probe.appendChild(child.cloneNode(true));
+      offset += getComposerDraftText(probe).length;
+    }
+    return offset;
+  }
+
+  const probe = document.createElement("div");
+  const prefix = document.createRange();
+  prefix.selectNodeContents(composer);
+  prefix.setEnd(range.startContainer, range.startOffset);
+  probe.appendChild(prefix.cloneContents());
+  return getComposerDraftText(probe).length;
+}
+
+function applyComposerCollapsedRange(
+  composer: HTMLElement,
+  container: Node,
+  offset: number,
+  savedRangeRef: { current: Range | null },
+): boolean {
+  const sel = window.getSelection();
+  if (!sel) {
+    return false;
+  }
+
+  const range = document.createRange();
+  range.setStart(container, offset);
+  range.collapse(true);
+
+  sel.removeAllRanges();
+  sel.addRange(range);
+  savedRangeRef.current = range.cloneRange();
+
+  if (document.activeElement !== composer) {
+    composer.focus({ preventScroll: true });
+  }
+
+  // contentEditable 内含 contentEditable=false 胶囊时，focus() 会把光标重置到胶囊前，需再次写入选区
+  sel.removeAllRanges();
+  sel.addRange(range);
+  savedRangeRef.current = range.cloneRange();
+  scrollComposerCaretIntoView(composer);
+  return true;
+}
+
+function findComposerDraftTextNode(composer: HTMLElement): Text | null {
+  for (const child of composer.childNodes) {
+    if (child instanceof Text) {
+      return child;
+    }
+    if (child instanceof HTMLElement && isComposerCaretTail(child)) {
+      break;
+    }
+  }
+  return null;
+}
+
+function getComposerTextOffsetForActiveSelection(
+  composer: HTMLElement,
+): number | null {
+  if (document.activeElement !== composer) {
+    return null;
+  }
+  const sel = window.getSelection();
+  if (!sel?.rangeCount) {
+    return null;
+  }
+  return getComposerTextOffsetForCollapsedRange(composer, sel.getRangeAt(0));
+}
+
+function focusComposerTextOffset(
+  composer: HTMLElement,
+  savedRangeRef: { current: Range | null },
+  textOffset: number,
+): boolean {
+  const mainTextNode = findComposerDraftTextNode(composer);
+  if (!mainTextNode) {
+    return false;
+  }
+  const len = mainTextNode.textContent?.length ?? 0;
+  const offset = Math.min(Math.max(0, textOffset), len);
+  return applyComposerCollapsedRange(
+    composer,
+    mainTextNode,
+    offset,
+    savedRangeRef,
+  );
+}
+
+/** 将光标置于胶囊之后的文字最前；无文字时落在 caret-tail 起始处 */
+function focusComposerAtTextStartOrCaretTail(
+  composer: HTMLElement,
+  savedRangeRef: { current: Range | null },
+): boolean {
+  if (focusComposerTextOffset(composer, savedRangeRef, 0)) {
+    return true;
+  }
+
+  const tail = composer.querySelector<HTMLElement>(
+    ".design-assistant__composer-caret-tail",
+  );
+  const textNode = tail?.firstChild;
+  if (!tail || !textNode || textNode.nodeType !== Node.TEXT_NODE) {
+    return false;
+  }
+
+  return applyComposerCollapsedRange(composer, textNode, 0, savedRangeRef);
 }
 
 const chipInlinePreviewCleanup = new WeakMap<HTMLElement, () => void>();
@@ -1445,14 +1974,22 @@ export function attachInlineImageChipClearButton(
     chipEl.appendChild(btn);
   }
 
+  const preserveComposerSelection = (event: Event) => {
+    event.preventDefault();
+    event.stopPropagation();
+  };
   const onClick = (event: MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
     removeInlineImagePreview();
     onRemove(chipEl);
   };
+  btn.addEventListener("pointerdown", preserveComposerSelection, {
+    passive: false,
+  });
   btn.addEventListener("click", onClick);
   chipClearButtonCleanup.set(chipEl, () => {
+    btn.removeEventListener("pointerdown", preserveComposerSelection);
     btn.removeEventListener("click", onClick);
   });
 }
@@ -1481,16 +2018,21 @@ type InlineImagePreviewLayer = {
   root: HTMLElement;
   anchor: HTMLElement;
   hideTimer: number | null;
+  cleanupGlobalListeners: () => void;
 };
 
 let inlineImagePreviewLayer: InlineImagePreviewLayer | null = null;
+let inlineImagePreviewPointer: { clientX: number; clientY: number } | null =
+  null;
 
 export function removeInlineImagePreview() {
   if (inlineImagePreviewLayer?.hideTimer) {
     clearTimeout(inlineImagePreviewLayer.hideTimer);
   }
+  inlineImagePreviewLayer?.cleanupGlobalListeners();
   inlineImagePreviewLayer?.root.remove();
   inlineImagePreviewLayer = null;
+  inlineImagePreviewPointer = null;
 }
 
 function scheduleRemoveInlineImagePreview(delayMs = 80) {
@@ -1506,6 +2048,15 @@ function scheduleRemoveInlineImagePreview(delayMs = 80) {
 }
 
 function positionInlineImagePreview(root: HTMLElement, anchor: HTMLElement) {
+  if (!anchor.isConnected) {
+    if (
+      inlineImagePreviewLayer?.root === root &&
+      inlineImagePreviewLayer.anchor === anchor
+    ) {
+      removeInlineImagePreview();
+    }
+    return;
+  }
   const rect = anchor.getBoundingClientRect();
   const vw = window.innerWidth;
   const vh = window.innerHeight;
@@ -1526,14 +2077,98 @@ function positionInlineImagePreview(root: HTMLElement, anchor: HTMLElement) {
   root.style.visibility = "visible";
 }
 
-function showInlineImagePreview(anchorEl: HTMLElement, imageSrc: string) {
+function isInlineImagePreviewAnchorHovered(anchorEl: HTMLElement) {
+  if (!inlineImagePreviewPointer || !anchorEl.isConnected) {
+    return false;
+  }
+  const hit = document.elementFromPoint(
+    inlineImagePreviewPointer.clientX,
+    inlineImagePreviewPointer.clientY,
+  );
+  return !!hit && anchorEl.contains(hit);
+}
+
+function createInlineImagePreviewGlobalListeners(anchorEl: HTMLElement) {
+  let frame = 0;
+  const cancelFrame = () => {
+    if (frame) {
+      cancelAnimationFrame(frame);
+      frame = 0;
+    }
+  };
+  const validateAnchorHover = () => {
+    frame = 0;
+    if (inlineImagePreviewLayer?.anchor !== anchorEl) {
+      return;
+    }
+    if (!isInlineImagePreviewAnchorHovered(anchorEl)) {
+      removeInlineImagePreview();
+      return;
+    }
+    positionInlineImagePreview(inlineImagePreviewLayer.root, anchorEl);
+  };
+  const queueValidation = () => {
+    if (!frame) {
+      frame = requestAnimationFrame(validateAnchorHover);
+    }
+  };
+  const onPointerMove = (event: PointerEvent) => {
+    inlineImagePreviewPointer = {
+      clientX: event.clientX,
+      clientY: event.clientY,
+    };
+    if (!anchorEl.contains(event.target as Node | null)) {
+      scheduleRemoveInlineImagePreview(0);
+    }
+  };
+  const onScroll = () => {
+    queueValidation();
+  };
+  const onResize = () => {
+    queueValidation();
+  };
+  const onBlur = () => {
+    removeInlineImagePreview();
+  };
+  const onPointerDown = (event: PointerEvent) => {
+    if (!anchorEl.contains(event.target as Node | null)) {
+      removeInlineImagePreview();
+    }
+  };
+
+  document.addEventListener("pointermove", onPointerMove, true);
+  document.addEventListener("pointerdown", onPointerDown, true);
+  window.addEventListener("scroll", onScroll, true);
+  window.addEventListener("resize", onResize);
+  window.addEventListener("blur", onBlur);
+
+  return () => {
+    cancelFrame();
+    document.removeEventListener("pointermove", onPointerMove, true);
+    document.removeEventListener("pointerdown", onPointerDown, true);
+    window.removeEventListener("scroll", onScroll, true);
+    window.removeEventListener("resize", onResize);
+    window.removeEventListener("blur", onBlur);
+  };
+}
+
+function showInlineImagePreview(
+  anchorEl: HTMLElement,
+  imageSrc: string,
+  event?: MouseEvent,
+) {
   if (inlineImagePreviewLayer?.hideTimer) {
     clearTimeout(inlineImagePreviewLayer.hideTimer);
     inlineImagePreviewLayer.hideTimer = null;
   }
   if (inlineImagePreviewLayer && inlineImagePreviewLayer.anchor !== anchorEl) {
-    inlineImagePreviewLayer.root.remove();
-    inlineImagePreviewLayer = null;
+    removeInlineImagePreview();
+  }
+  if (event) {
+    inlineImagePreviewPointer = {
+      clientX: event.clientX,
+      clientY: event.clientY,
+    };
   }
   if (inlineImagePreviewLayer?.anchor === anchorEl) {
     return;
@@ -1562,6 +2197,7 @@ function showInlineImagePreview(anchorEl: HTMLElement, imageSrc: string) {
     root,
     anchor: anchorEl,
     hideTimer: null,
+    cleanupGlobalListeners: createInlineImagePreviewGlobalListeners(anchorEl),
   };
 
   const place = () => positionInlineImagePreview(root, anchorEl);
@@ -1573,10 +2209,12 @@ export function attachInlineImageChipHoverPreview(
   chipEl: HTMLElement,
   imageSrc: string,
 ) {
+  chipInlinePreviewCleanup.get(chipEl)?.();
+  chipInlinePreviewCleanup.delete(chipEl);
   chipEl.classList.add("design-assistant__inline-image-chip--ready");
 
-  const onEnter = () => {
-    showInlineImagePreview(chipEl, imageSrc);
+  const onEnter = (event: MouseEvent) => {
+    showInlineImagePreview(chipEl, imageSrc, event);
   };
   const onLeave = () => {
     scheduleRemoveInlineImagePreview(70);
@@ -1685,11 +2323,59 @@ export function userMessageSegmentsToPlainCopyText(
   return parts.join("");
 }
 
+function buildComposerClipboardHtmlNode(
+  segments: readonly UserMessageSegment[],
+): HTMLElement {
+  const root = document.createElement("div");
+  root.setAttribute(
+    DA_COMPOSER_CLIPBOARD_PAYLOAD_ATTR,
+    serializeComposerClipboardPayload(segments),
+  );
+
+  for (const seg of segments) {
+    if (seg.type === "text") {
+      root.appendChild(document.createTextNode(seg.text));
+      continue;
+    }
+
+    if (seg.type === "mdChip") {
+      const chip = document.createElement("span");
+      chip.className =
+        "design-assistant__inline-md-chip design-assistant__inline-md-chip--ready";
+      chip.setAttribute("data-da-inline-md", "1");
+      chip.setAttribute("data-da-md-name", seg.mdName);
+      chip.setAttribute("data-da-md-txt", seg.mdTxt);
+      if (seg.canvasElementId?.trim()) {
+        chip.setAttribute(
+          "data-da-canvas-element-id",
+          seg.canvasElementId.trim(),
+        );
+      }
+
+      const thumbWrap = document.createElement("span");
+      thumbWrap.className = "design-assistant__inline-md-chip__thumb-wrap";
+      appendInlineMdChipGlyph(thumbWrap);
+
+      const nameEl = document.createElement("span");
+      nameEl.className = "design-assistant__inline-md-chip__name";
+      nameEl.textContent = truncateFileName(seg.mdName);
+      nameEl.title = seg.mdName;
+
+      chip.append(thumbWrap, nameEl);
+      root.appendChild(chip);
+      continue;
+    }
+
+    root.appendChild(buildReadyInlineImageChipEl(seg));
+  }
+
+  return root;
+}
+
 function segmentsToComposerClipboardHtml(
   segments: readonly UserMessageSegment[],
 ): string {
-  const payload = serializeComposerClipboardPayload(segments);
-  return `<div ${DA_COMPOSER_CLIPBOARD_PAYLOAD_ATTR}="${payload}"></div>`;
+  return buildComposerClipboardHtmlNode(segments).outerHTML;
 }
 
 export function buildReadyInlineImageChipEl(params: {
@@ -1815,10 +2501,23 @@ export function insertComposerSegmentsAtSavedRange(
   }
 
   if (inserted) {
-    normalizeComposerChipsBeforeText(composer, savedRangeRef);
+    normalizeComposerChipsBeforeText(composer);
   }
 
   return inserted;
+}
+
+/** 在胶囊后紧跟 caret-tail（与图片胶囊 replaceWithUploadedImage 行为一致） */
+export function ensureComposerCaretTailAfterChip(
+  chipEl: HTMLElement,
+): HTMLElement {
+  const next = chipEl.nextElementSibling;
+  if (next instanceof HTMLElement && isComposerCaretTail(next)) {
+    return next;
+  }
+  const tail = createComposerCaretTailElement();
+  chipEl.after(tail);
+  return tail;
 }
 
 export function createComposerCaretTailElement(): HTMLSpanElement {
@@ -1901,6 +2600,23 @@ export function parseComposerSegmentsFromClipboardData(
     }
   }
 
+  if (dt.types.includes("text/uri-list")) {
+    const uri = dt
+      .getData("text/uri-list")
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find((line) => line && !line.startsWith("#"));
+    if (uri && isComposerClipboardImageSrc(uri)) {
+      return [
+        {
+          type: "chip",
+          viewPath: uri,
+          fileName: getComposerClipboardImageFileName(null, uri),
+        },
+      ];
+    }
+  }
+
   return null;
 }
 
@@ -1909,10 +2625,11 @@ function snapshotComposerSegmentsFromHtmlRoot(
 ): UserMessageSegment[] {
   const segments: UserMessageSegment[] = [];
   const pushText = (raw: string) => {
-    const s = raw.replace(/\u200b/g, "").replace(/\s+\n/g, "\n");
-    if (s.length === 0) {
+    const withoutZeroWidth = raw.replace(/\u200b/g, "");
+    if (withoutZeroWidth.trim().length === 0) {
       return;
     }
+    const s = withoutZeroWidth.replace(/\s+\n/g, "\n");
     const last = segments[segments.length - 1];
     if (last?.type === "text") {
       last.text += s;
@@ -1930,6 +2647,18 @@ function snapshotComposerSegmentsFromHtmlRoot(
       return;
     }
     const el = node as HTMLElement;
+    if (el instanceof HTMLImageElement) {
+      const src = el.currentSrc || el.src || el.getAttribute("src") || "";
+      const viewPath = src.trim();
+      if (viewPath && isComposerClipboardImageSrc(viewPath)) {
+        segments.push({
+          type: "chip",
+          viewPath,
+          fileName: getComposerClipboardImageFileName(el, viewPath),
+        });
+      }
+      return;
+    }
     if (el.classList.contains("design-assistant__inline-image-chip")) {
       const viewPath =
         el.getAttribute("data-da-view-path")?.trim() ??
@@ -1998,6 +2727,49 @@ function snapshotComposerSegmentsFromHtmlRoot(
   }
 
   return segments;
+}
+
+function isComposerClipboardImageSrc(src: string): boolean {
+  return /^(?:data:image\/|blob:|https?:\/\/|\/)/i.test(src);
+}
+
+function getComposerClipboardImageFileName(
+  image: HTMLImageElement | null,
+  src: string,
+): string {
+  const explicitName =
+    image?.getAttribute("title")?.trim() || image?.alt?.trim() || "";
+  if (explicitName) {
+    return explicitName;
+  }
+
+  if (src.startsWith("data:image/")) {
+    const mime = src.slice(5, src.indexOf(";"));
+    const ext =
+      mime === "image/jpeg"
+        ? "jpg"
+        : mime === "image/svg+xml"
+        ? "svg"
+        : mime.split("/")[1] || "png";
+    return `image.${ext}`;
+  }
+
+  try {
+    const url = new URL(src, window.location.href);
+    const fileName = decodeURIComponent(
+      url.pathname.split("/").filter(Boolean).pop() ?? "",
+    ).trim();
+    if (fileName) {
+      return fileName;
+    }
+  } catch {
+    const fileName = src.split(/[/?#]/).filter(Boolean).pop()?.trim() ?? "";
+    if (fileName) {
+      return fileName;
+    }
+  }
+
+  return "image";
 }
 
 export async function writeUserMessageSegmentsToClipboard(

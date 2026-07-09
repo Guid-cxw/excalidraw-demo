@@ -115,6 +115,21 @@ export const CanvasImageLabelToolbarDownloadIcon = () => (
   </svg>
 );
 
+/** 画布选中设计助手图片：工具栏「预览」 */
+export const CanvasImageLabelToolbarPreviewIcon = () => (
+  <svg
+    className={CANVAS_IMAGE_LABEL_TOOLBAR_ICON_CLASS}
+    viewBox="0 0 24 24"
+    fill="none"
+    aria-hidden
+  >
+    <path
+      fill="currentColor"
+      d="M12 5c4.814 0 8.744 3.033 10.61 6.642a.75.75 0 0 1 0 .716C20.744 15.967 16.814 19 12 19s-8.744-3.033-10.61-6.642a.75.75 0 0 1 0-.716C3.256 8.033 7.186 5 12 5m0 1.5c-4.01 0-7.354 2.443-9.088 5.5 1.734 3.057 5.078 5.5 9.088 5.5s7.354-2.443 9.088-5.5C19.354 8.943 16.01 6.5 12 6.5m0 2.25a3.25 3.25 0 1 1 0 6.5 3.25 3.25 0 0 1 0-6.5m0 1.5a1.75 1.75 0 1 0 0 3.5 1.75 1.75 0 0 0 0-3.5"
+    />
+  </svg>
+);
+
 /** 画布成视频 hover 右下角：打开预览弹窗（对角外扩箭头） */
 export const CanvasVideoHoverCornerIcon = () => (
   <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden>

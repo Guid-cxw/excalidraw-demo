@@ -21,7 +21,6 @@ import {
   insertComposerAttachmentChip,
   insertComposerSegmentsAtSavedRange,
   listComposerInlineImageChips,
-  normalizeComposerChipsBeforeText,
   normalizeComposerTextWhenEmpty,
   parseComposerSegmentsFromClipboardData,
   removeComposerGhostImageChips,
@@ -36,9 +35,12 @@ import {
   showAppToast,
   type DesignAssistantFooterAttachment,
   type ComposerAttachmentKind,
+  type ComposerAttachmentMediaType,
+  inferAttachmentMediaTypeFromFile,
   isAllowedAttachmentFile,
   filterComposerSegmentsForAttachmentRules,
   hasComposerSegmentsContent,
+  userMessageSegmentsToPlainCopyText,
 } from "../../../lib";
 
 type HomeHeroComposerOptions = {
@@ -120,7 +122,9 @@ export const useHomeHeroComposer = ({
         return;
       }
       const composer = composerRef.current;
+      const preferredRange = savedComposerRangeRef.current?.cloneRange();
       const insertAfter = chipEl.previousSibling;
+      const insertBefore = chipEl.nextSibling;
       const tail = chipEl.nextElementSibling;
       chipEl.remove();
       if (
@@ -135,6 +139,8 @@ export const useHomeHeroComposer = ({
           composer,
           savedComposerRangeRef,
           insertAfter,
+          insertBefore,
+          preferredRange,
         );
       }
       syncDraftFromComposer();
@@ -198,7 +204,7 @@ export const useHomeHeroComposer = ({
         viewPath: string,
         fileName: string,
         fileId?: string,
-        mediaType: ComposerAttachmentKind = "image",
+        mediaType: ComposerAttachmentMediaType = "image",
       ) => {
         const composer = composerRef.current;
         if (!composer || !composer.contains(chipEl)) {
@@ -325,12 +331,12 @@ export const useHomeHeroComposer = ({
 
   const uploadAttachmentFile = useCallback(
     async (file: File) => {
-      if (attachmentKind === "image") {
+      if (inferAttachmentMediaTypeFromFile(file) === "image") {
         return uploadAttachmentImage(file);
       }
       return uploadSimpleImage(file);
     },
-    [attachmentKind, uploadAttachmentImage],
+    [uploadAttachmentImage],
   );
 
   const onAttachmentFilesSelected = useCallback(
@@ -350,7 +356,11 @@ export const useHomeHeroComposer = ({
       );
       if (attachmentFiles.length === 0) {
         showAppToast(
-          attachmentKind === "video" ? "请上传视频文件" : "请上传图片文件",
+          attachmentKind === "mixed"
+            ? "请上传图片或视频文件"
+            : attachmentKind === "video"
+            ? "请上传视频文件"
+            : "请上传图片文件",
           "warning",
         );
         return;
@@ -366,7 +376,10 @@ export const useHomeHeroComposer = ({
           !canInsertComposerInlineImageChip(composer, maxComposerChips)
         ) {
           if (composerChipCount >= maxComposerChips) {
-            showAppToast(`聊天框参考文件不超过${maxComposerChips}个`, "warning");
+            showAppToast(
+              `聊天框参考文件不超过${maxComposerChips}个`,
+              "warning",
+            );
           }
           break;
         }
@@ -376,18 +389,21 @@ export const useHomeHeroComposer = ({
         }
         try {
           const uploaded = await uploadAttachmentFile(file);
+          const mediaType = inferAttachmentMediaTypeFromFile(file);
           bridge.replaceWithUploadedImage(
             chip,
             uploaded.viewPath,
             file.name,
             uploaded.fileId,
-            attachmentKind,
+            mediaType,
           );
           uploadedCount += 1;
         } catch (err) {
           const message =
             err instanceof Error && err.message.trim()
               ? err.message
+              : attachmentKind === "mixed"
+              ? "附件上传失败"
               : attachmentKind === "video"
               ? "视频上传失败"
               : "图片上传失败";
@@ -398,7 +414,13 @@ export const useHomeHeroComposer = ({
 
       if (uploadedCount > 0) {
         showAppToast(
-          attachmentKind === "video" ? "视频上传成功" : IMAGE_UPLOAD_SUCCESS_MESSAGE,
+          attachmentKind === "mixed"
+            ? uploadedCount > 1
+              ? `已上传 ${uploadedCount} 个附件`
+              : "附件上传成功"
+            : attachmentKind === "video"
+            ? "视频上传成功"
+            : IMAGE_UPLOAD_SUCCESS_MESSAGE,
           "success",
         );
       }
@@ -455,7 +477,7 @@ export const useHomeHeroComposer = ({
         );
         if (!hasComposerSegmentsContent(allowedSegments)) {
           const text = truncateTextToComposerRemainingCapacity(
-            dt.getData("text/plain"),
+            userMessageSegmentsToPlainCopyText(allowedSegments),
             composer,
           );
           if (text) {

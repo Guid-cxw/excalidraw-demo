@@ -15,7 +15,7 @@ import type { ExcalidrawImperativeAPI } from "@excalidraw/excalidraw/types";
 
 import type { PrepareBinaryFilesForExportResult } from "@excalidraw/excalidraw/data/imageCanvasFilters";
 
-import type { BinaryFiles, DataURL } from "@excalidraw/excalidraw/types";
+import type { BinaryFiles } from "@excalidraw/excalidraw/types";
 
 import {
   createDefaultImageAdjustValues,
@@ -25,8 +25,6 @@ import {
 } from "../design-assistant/imageAdjustPanel";
 
 import { viewportAxisAlignedBoundsFromSceneAabb } from "../design-assistant/designAssistantCanvasViewport";
-
-import { readDesignAssistantImageMark } from "./designAssistantCanvasImage";
 
 /** 写入图片 `customData`，供画布渲染读取调整预览 */
 export const DESIGN_ASSISTANT_IMAGE_ADJUST_KEY =
@@ -116,33 +114,11 @@ export type DesignAssistantImageAdjustPreviewTarget = {
 
 /** 场景中所有已调整且需 DOM 叠层预览的设计助手图片 */
 export function collectDesignAssistantImageAdjustPreviews(
-  api: ExcalidrawImperativeAPI,
+  _api: ExcalidrawImperativeAPI,
 ): DesignAssistantImageAdjustPreviewTarget[] {
-  if (api.isDestroyed || api.getAppState().viewModeEnabled) {
-    return [];
-  }
-  const targets: DesignAssistantImageAdjustPreviewTarget[] = [];
-  for (const el of api.getSceneElements()) {
-    if (el.type !== "image" || el.isDeleted) {
-      continue;
-    }
-    if (!readDesignAssistantImageMark(el.customData)) {
-      continue;
-    }
-    const values = resolveDesignAssistantImageAdjustValues(
-      el.id,
-      el.customData,
-    );
-    if (values == null || isImageAdjustValuesDefault(values)) {
-      continue;
-    }
-    const layout = computeImageAdjustPreviewLayoutForElement(api, el);
-    if (layout == null) {
-      continue;
-    }
-    targets.push({ layout, values });
-  }
-  return targets;
+  // Canvas rendering applies adjustment filters directly. Keeping the DOM
+  // overlay disabled avoids drawing a second copy of transparent/cropped images.
+  return [];
 }
 
 /** 设计助手图片导出用 dataURL：烘焙裁剪与调整参数，与画布所见一致 */
@@ -176,14 +152,11 @@ function resolveCssFilterForDesignAssistantImage(
   return imageAdjustValuesToCssFilter(values);
 }
 
-/**
- * 画布实时显示由 DOM 叠层承担（`DesignAssistantImageAdjustOverlays`），此处恒为 null。
- * 导出/复制烘焙见 {@link prepareDesignAssistantFilesForExport}。
- */
+/** 画布实时显示使用原生 canvas 滤镜，导出/复制烘焙见 {@link prepareDesignAssistantFilesForExport}。 */
 export function getImageElementCanvasFilterForDesignAssistant(
-  _element: ExcalidrawImageElement,
+  element: ExcalidrawImageElement,
 ): string | null {
-  return null;
+  return resolveCssFilterForDesignAssistantImage(element);
 }
 
 /**

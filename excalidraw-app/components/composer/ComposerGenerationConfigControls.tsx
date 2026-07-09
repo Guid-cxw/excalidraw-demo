@@ -1,24 +1,23 @@
 import clsx from "clsx";
 import React, { useCallback, useEffect, useId, useRef, useState } from "react";
 
-import { useAtomValue } from "../../app-jotai";
 import {
-  chatDurationOptionsAtom,
-  chatResolutionOptionsAtom,
+  useChatDurationOptionsForMediaType,
   useChatAspectRatioOptionsForMediaType,
+  useChatResolutionOptionsForMediaType,
   type ModelPreferenceTab,
 } from "../../lib/app/hbTemplateDictionaries";
 import {
   AspectRatioShapeIcon,
-  AspectRatioToolIcon,
-  DurationToolIcon,
-  ResolutionToolIcon,
+  GenerationConfigToolIcon,
 } from "../icons";
 
 import "./ComposerGenerationConfigControls.scss";
+import { useComposerGenConfigPopoverStyle } from "./useComposerGenConfigPopoverStyle";
 
 export type ComposerGenerationConfigControlsProps = {
   mediaType: ModelPreferenceTab;
+  model: string;
   size: string;
   resolution: string;
   time: number;
@@ -26,17 +25,20 @@ export type ComposerGenerationConfigControlsProps = {
   onResolutionChange: (value: string) => void;
   onTimeChange: (value: number) => void;
   className?: string;
+  /** 弹层向下展开并限制在视口内（首页输入框） */
+  clampPopoversToViewport?: boolean;
   /** 供兄弟控件（模型选择）在打开时关闭本弹层 */
   closeMenusRef?: React.MutableRefObject<(() => void) | null>;
-  /** 画幅/清晰度弹层打开时通知兄弟控件 */
+  /** 尺寸/清晰度弹层打开时通知兄弟控件 */
   onAnyMenuOpenChange?: (open: boolean) => void;
 };
 
-/** 画幅 / 清晰度（图）/ 时长（视频），与设计助手输入区工具条一致 */
+/** 尺寸 / 清晰度（图像、视频）/ 时长（视频），与设计助手输入区工具条一致 */
 export const ComposerGenerationConfigControls: React.FC<
   ComposerGenerationConfigControlsProps
 > = ({
   mediaType,
+  model,
   size,
   resolution,
   time,
@@ -44,23 +46,32 @@ export const ComposerGenerationConfigControls: React.FC<
   onResolutionChange,
   onTimeChange,
   className,
+  clampPopoversToViewport = false,
   closeMenusRef,
   onAnyMenuOpenChange,
 }) => {
-  const aspectMenuId = useId();
-  const aspectPopoverTitleId = useId();
-  const resolutionMenuId = useId();
-  const resolutionPopoverTitleId = useId();
+  const configMenuId = useId();
 
-  const [aspectMenuOpen, setAspectMenuOpen] = useState(false);
-  const [resolutionMenuOpen, setResolutionMenuOpen] = useState(false);
+  const [configMenuOpen, setConfigMenuOpen] = useState(false);
 
-  const aspectWrapRef = useRef<HTMLDivElement | null>(null);
-  const resolutionWrapRef = useRef<HTMLDivElement | null>(null);
+  const configWrapRef = useRef<HTMLDivElement | null>(null);
+  const configPopoverRef = useRef<HTMLDivElement | null>(null);
 
-  const aspectRatioOptions = useChatAspectRatioOptionsForMediaType(mediaType);
-  const resolutionOptions = useAtomValue(chatResolutionOptionsAtom);
-  const durationOptions = useAtomValue(chatDurationOptionsAtom);
+  const configPopoverStyle = useComposerGenConfigPopoverStyle(
+    clampPopoversToViewport && configMenuOpen,
+    configWrapRef,
+    configPopoverRef,
+  );
+
+  const aspectRatioOptions = useChatAspectRatioOptionsForMediaType(
+    mediaType,
+    model,
+  );
+  const resolutionOptions = useChatResolutionOptionsForMediaType(
+    mediaType,
+    model,
+  );
+  const durationOptions = useChatDurationOptionsForMediaType(mediaType, model);
   const isVideoModel = mediaType === "video";
 
   const activeAspectLabel =
@@ -86,39 +97,34 @@ export const ComposerGenerationConfigControls: React.FC<
     (option) => option.value === time,
   );
 
+  const activeConfigLabel = isVideoModel
+    ? [activeAspectLabel, activeResolutionLabel, activeDurationLabel]
+        .filter(Boolean)
+        .join(" / ")
+    : [activeAspectLabel, activeResolutionLabel].filter(Boolean).join(" / ");
+  const hasConfigValue = isVideoModel
+    ? hasAspectValue || hasResolutionValue || hasDurationValue
+    : hasAspectValue || hasResolutionValue;
+
   useEffect(() => {
-    setResolutionMenuOpen(false);
+    setConfigMenuOpen(false);
   }, [isVideoModel]);
 
-  const closeOtherMenus = useCallback(
-    (except?: "aspect" | "resolution") => {
-      if (except !== "aspect") {
-        setAspectMenuOpen(false);
-      }
-      if (except !== "resolution") {
-        setResolutionMenuOpen(false);
-      }
-      if (except == null) {
-        onAnyMenuOpenChange?.(false);
-      }
-    },
-    [onAnyMenuOpenChange],
-  );
+  const closeOtherMenus = useCallback(() => {
+    setConfigMenuOpen(false);
+  }, []);
 
   const closeAllMenus = useCallback(() => {
     closeOtherMenus();
   }, [closeOtherMenus]);
 
   useEffect(() => {
-    if (!aspectMenuOpen && !resolutionMenuOpen) {
+    if (!configMenuOpen) {
       return;
     }
     const onPointerDown = (event: PointerEvent) => {
       const target = event.target as Node;
-      if (
-        aspectWrapRef.current?.contains(target) ||
-        resolutionWrapRef.current?.contains(target)
-      ) {
+      if (configWrapRef.current?.contains(target)) {
         return;
       }
       closeOtherMenus();
@@ -128,7 +134,7 @@ export const ComposerGenerationConfigControls: React.FC<
       document.removeEventListener("pointerdown", onPointerDown, {
         capture: true,
       });
-  }, [aspectMenuOpen, closeOtherMenus, resolutionMenuOpen]);
+  }, [closeOtherMenus, configMenuOpen]);
 
   useEffect(() => {
     if (!closeMenusRef) {
@@ -140,26 +146,12 @@ export const ComposerGenerationConfigControls: React.FC<
     };
   }, [closeAllMenus, closeMenusRef]);
 
-  const toggleAspectMenu = () => {
-    closeOtherMenus("aspect");
-    setAspectMenuOpen((open) => {
-      const next = !open;
-      if (next) {
-        onAnyMenuOpenChange?.(true);
-      }
-      return next;
-    });
-  };
+  useEffect(() => {
+    onAnyMenuOpenChange?.(configMenuOpen);
+  }, [configMenuOpen, onAnyMenuOpenChange]);
 
-  const toggleResolutionMenu = () => {
-    closeOtherMenus("resolution");
-    setResolutionMenuOpen((open) => {
-      const next = !open;
-      if (next) {
-        onAnyMenuOpenChange?.(true);
-      }
-      return next;
-    });
+  const toggleConfigMenu = () => {
+    setConfigMenuOpen((open) => !open);
   };
 
   return (
@@ -168,185 +160,141 @@ export const ComposerGenerationConfigControls: React.FC<
       role="group"
       aria-label="生成参数"
     >
-      <div className="composer-gen-config__aspect-wrap" ref={aspectWrapRef}>
-        {aspectMenuOpen && (
-          <div className="composer-gen-config__aspect-popover">
-            <div
-              id={aspectPopoverTitleId}
-              className="composer-gen-config__aspect-popover-title"
-            >
-              选择画幅
-            </div>
-            <div
-              id={aspectMenuId}
-              className="composer-gen-config__aspect-grid"
-              role="listbox"
-            >
-              {aspectRatioOptions.map((opt) => {
-                const selected = size === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="option"
-                    aria-selected={selected}
-                    className={clsx(
-                      "composer-gen-config__aspect-cell",
-                      selected && "composer-gen-config__aspect-cell--selected",
-                    )}
-                    onClick={() => {
-                      onSizeChange(opt.value);
-                      setAspectMenuOpen(false);
-                    }}
-                  >
-                    <span
-                      className="composer-gen-config__aspect-cell-icon"
-                      aria-hidden
-                    >
-                      <AspectRatioShapeIcon ratioValue={opt.value} />
-                    </span>
-                    <span className="composer-gen-config__aspect-cell-label">
-                      {opt.label}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-        )}
-        <div
-          className={clsx(
-            "composer-gen-config__tool",
-            aspectMenuOpen && "composer-gen-config__tool--popover-open",
-          )}
-        >
-          <button
-            type="button"
-            className={clsx(
-              "composer-gen-config__tool-btn",
-              (aspectMenuOpen || hasAspectValue) &&
-                "composer-gen-config__tool-btn--active",
-            )}
-            aria-expanded={aspectMenuOpen}
-            aria-haspopup="listbox"
-            aria-controls={aspectMenuOpen ? aspectMenuId : undefined}
-            aria-label="画幅"
-            onClick={toggleAspectMenu}
+      <div className="composer-gen-config__config-wrap" ref={configWrapRef}>
+        {configMenuOpen && (
+          <div
+            id={configMenuId}
+            ref={configPopoverRef}
+            className="composer-gen-config__config-popover"
+            role="dialog"
+            aria-label="生成设置"
+            style={configPopoverStyle}
           >
-            <AspectRatioToolIcon />
-          </button>
-          <span className="composer-gen-config__tool-tip" aria-hidden>
-            {activeAspectLabel}
-          </span>
-        </div>
-      </div>
+            <section className="composer-gen-config__config-section">
+              <div className="composer-gen-config__config-section-title">
+                尺寸
+              </div>
+              <div className="composer-gen-config__config-aspect-grid">
+                {aspectRatioOptions.map((opt) => {
+                  const selected = size === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={selected}
+                      className={clsx(
+                        "composer-gen-config__config-aspect-card",
+                        opt.value === "auto" &&
+                          "composer-gen-config__config-aspect-card--auto",
+                        selected &&
+                          "composer-gen-config__config-aspect-card--selected",
+                      )}
+                      onClick={() => {
+                        onSizeChange(opt.value);
+                      }}
+                    >
+                      {opt.value !== "auto" && (
+                        <span
+                          className="composer-gen-config__config-aspect-card-icon"
+                          aria-hidden
+                        >
+                          <AspectRatioShapeIcon
+                            ratioValue={opt.value}
+                            svgClassName="composer-gen-config__config-aspect-shape"
+                          />
+                        </span>
+                      )}
+                      <span className="composer-gen-config__config-aspect-card-label">
+                        {opt.label}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
 
-      <div
-        className="composer-gen-config__resolution-wrap"
-        ref={resolutionWrapRef}
-      >
-        {resolutionMenuOpen && (
-          <div className="composer-gen-config__resolution-popover">
-            <div
-              id={resolutionPopoverTitleId}
-              className="composer-gen-config__resolution-popover-title"
-            >
-              {isVideoModel ? "选择时长" : "选择清晰度"}
-            </div>
-            <div
-              id={resolutionMenuId}
-              className="composer-gen-config__resolution-option-list"
-              role="listbox"
-              aria-labelledby={resolutionPopoverTitleId}
-            >
-              {isVideoModel
-                ? durationOptions.map((opt) => {
+            <section className="composer-gen-config__config-section">
+              <div className="composer-gen-config__config-section-title">
+                清晰度
+              </div>
+              <div className="composer-gen-config__config-chip-grid composer-gen-config__config-chip-grid--resolution">
+                {resolutionOptions.map((opt) => {
+                  const selected = resolution === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      aria-pressed={selected}
+                      className={clsx(
+                        "composer-gen-config__config-chip",
+                        selected &&
+                          "composer-gen-config__config-chip--selected",
+                      )}
+                      onClick={() => {
+                        onResolutionChange(opt.value);
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
+            {isVideoModel && (
+              <section className="composer-gen-config__config-section">
+                <div className="composer-gen-config__config-section-title">
+                  时长
+                </div>
+                <div className="composer-gen-config__config-chip-grid composer-gen-config__config-chip-grid--duration">
+                  {durationOptions.map((opt) => {
                     const selected = time === opt.value;
                     return (
                       <button
                         key={opt.value}
                         type="button"
-                        role="option"
-                        aria-selected={selected}
+                        aria-pressed={selected}
                         className={clsx(
-                          "composer-gen-config__resolution-option",
+                          "composer-gen-config__config-chip",
                           selected &&
-                            "composer-gen-config__resolution-option--selected",
+                            "composer-gen-config__config-chip--selected",
                         )}
                         onClick={() => {
                           onTimeChange(opt.value);
-                          setResolutionMenuOpen(false);
                         }}
                       >
-                        <span className="composer-gen-config__resolution-option-title">
-                          {opt.label}
-                        </span>
-                        <span
-                          className="composer-gen-config__resolution-option-desc"
-                          title={opt.description}
-                        >
-                          {opt.description}
-                        </span>
-                      </button>
-                    );
-                  })
-                : resolutionOptions.map((opt) => {
-                    const selected = resolution === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        role="option"
-                        aria-selected={selected}
-                        className={clsx(
-                          "composer-gen-config__resolution-option",
-                          selected &&
-                            "composer-gen-config__resolution-option--selected",
-                        )}
-                        onClick={() => {
-                          onResolutionChange(opt.value);
-                          setResolutionMenuOpen(false);
-                        }}
-                      >
-                        <span className="composer-gen-config__resolution-option-title">
-                          {opt.label}
-                        </span>
-                        <span
-                          className="composer-gen-config__resolution-option-desc"
-                          title={opt.description}
-                        >
-                          {opt.description}
-                        </span>
+                        {opt.label}
                       </button>
                     );
                   })}
-            </div>
+                </div>
+              </section>
+            )}
           </div>
         )}
         <div
           className={clsx(
             "composer-gen-config__tool",
-            resolutionMenuOpen && "composer-gen-config__tool--popover-open",
+            configMenuOpen && "composer-gen-config__tool--popover-open",
           )}
         >
           <button
             type="button"
             className={clsx(
               "composer-gen-config__tool-btn",
-              (resolutionMenuOpen ||
-                (isVideoModel ? hasDurationValue : hasResolutionValue)) &&
+              (configMenuOpen || hasConfigValue) &&
                 "composer-gen-config__tool-btn--active",
             )}
-            aria-expanded={resolutionMenuOpen}
-            aria-haspopup="listbox"
-            aria-controls={resolutionMenuOpen ? resolutionMenuId : undefined}
-            aria-label={isVideoModel ? "时长" : "清晰度"}
-            onClick={toggleResolutionMenu}
+            aria-expanded={configMenuOpen}
+            aria-haspopup="dialog"
+            aria-controls={configMenuOpen ? configMenuId : undefined}
+            aria-label="生成设置"
+            onClick={toggleConfigMenu}
           >
-            {isVideoModel ? <DurationToolIcon /> : <ResolutionToolIcon />}
+            <GenerationConfigToolIcon />
           </button>
           <span className="composer-gen-config__tool-tip" aria-hidden>
-            {isVideoModel ? activeDurationLabel : activeResolutionLabel}
+            {activeConfigLabel}
           </span>
         </div>
       </div>

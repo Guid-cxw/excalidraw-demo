@@ -19,10 +19,14 @@
    * Portal 挂在 document.body，不在 `.excalidraw` 子树内，无法继承 theme.scss 里的变量。
    * 与 packages/excalidraw/css/theme.scss 中 `.excalidraw` / `.excalidraw.theme--dark` 保持一致。
    */
+  --design-assistant-toolbar-divider-color: #f1f0ff;
   --color-surface-primary-container: #e0dfff;
+  --default-border-color: var(--design-assistant-toolbar-divider-color);
 
   &.theme--dark {
+    --design-assistant-toolbar-divider-color: #2e2d39;
     --color-surface-primary-container: #403e6a;
+    --default-border-color: var(--design-assistant-toolbar-divider-color);
   }
 }
 
@@ -180,17 +184,37 @@ button.design-assistant-canvas-image-labels__toolbar-item.design-assistant-canva
   transition: background-color 0.12s ease, color 0.12s ease;
 }
 
+.design-assistant-canvas-image-labels__toolbar-btn--preview,
 .design-assistant-canvas-image-labels__toolbar-btn--download {
-  margin-left: auto;
   padding-left: 12px;
   padding-right: 12px;
 }
 
+.design-assistant-canvas-image-labels__toolbar-secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.design-assistant-canvas-image-labels__toolbar-divider {
+  width: 1px;
+  min-width: 1px;
+  height: 1.5rem;
+  display: block;
+  align-self: center;
+  background-color: var(--design-assistant-toolbar-divider-color);
+  margin: 0 0.25rem;
+  flex: 0 0 auto;
+}
+
+.design-assistant-canvas-image-labels__toolbar-btn--preview:hover,
 .design-assistant-canvas-image-labels__toolbar-btn--download:hover {
   background: var(--color-surface-primary-container);
   color: #111111;
 }
 
+.design-assistant-canvas-image-labels__toolbar-btn--preview:active,
 .design-assistant-canvas-image-labels__toolbar-btn--download:active {
   background: var(--color-surface-primary-container);
 }
@@ -203,6 +227,8 @@ button.design-assistant-canvas-image-labels__toolbar-item.design-assistant-canva
   color: #333333;
 }
 
+.design-assistant-canvas-image-labels__toolbar-btn--preview:hover
+  .design-assistant-canvas-image-labels__toolbar-icon,
 .design-assistant-canvas-image-labels__toolbar-btn--download:hover
   .design-assistant-canvas-image-labels__toolbar-icon {
   color: #111111;
@@ -227,8 +253,9 @@ button.design-assistant-canvas-image-labels__toolbar-item.design-assistant-canva
 }
 
 .design-assistant-canvas-image-labels--toolbar-compact
+  .design-assistant-canvas-image-labels__toolbar-btn--preview,
+.design-assistant-canvas-image-labels--toolbar-compact
   .design-assistant-canvas-image-labels__toolbar-btn--download {
-  margin-left: auto;
   padding-left: 8px;
   padding-right: 8px;
 }

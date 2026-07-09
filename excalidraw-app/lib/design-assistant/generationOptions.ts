@@ -7,6 +7,7 @@ import {
 import { isV1UnauthorizedRedirectError } from "../app/v1Unauthorized";
 import { type ModelPreferenceTab } from "../app/hbTemplateDictionaries";
 
+import type { ChatTurnModelMeta } from "./chatTurnModelMeta";
 import { designAssistantCanvasStacking } from "./imageAdjustPanel";
 
 import type { CSSProperties, FC } from "react";
@@ -83,7 +84,7 @@ export function resolveGenerationStreamNewFailureMessage(
 }
 
 /**
- * 视频模型无「清晰度」档位 UI，画布「生成中」占位默认按 2K 长边 + 当前画幅比例（与出图占位一致）。
+ * 画布「生成中」占位仍固定按 2K 长边 + 当前画幅比例计算，不跟随视频清晰度档位变化。
  */
 export const CHAT_VIDEO_PLACEHOLDER_RESOLUTION = "2K";
 
@@ -247,6 +248,7 @@ export type NewStreamPayload =
       imageUrl: string;
       outputType: GeneratedOutputType;
       modelLabel: string;
+      skillsType?: number | null;
       /** 接口 `data.dataUrl`；拖入画布与占位替换 */
       apiDataUrl?: string;
       fileId?: string;
@@ -285,6 +287,8 @@ export type ChatTurn = {
   mediaType: ModelPreferenceTab;
   /** 发送时的画幅，用于骨架屏比例 */
   imageAspect: string;
+  /** 模型行参数展示：脚本 skillsType=3 时隐藏 */
+  modelMeta?: ChatTurnModelMeta;
 };
 
 /** 画布成图标题：来自 wbfh 响应 `data.text02` */

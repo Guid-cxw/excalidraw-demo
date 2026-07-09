@@ -231,6 +231,56 @@ export function randomUuid(): string {
 // 下载（`<a download>`，不额外 fetch，避免跨域）
 // ---------------------------------------------------------------------------
 
+const IMAGE_EXTENSION_BY_MIME: Record<string, string> = {
+  "image/avif": "avif",
+  "image/bmp": "bmp",
+  "image/gif": "gif",
+  "image/jpeg": "jpg",
+  "image/jpg": "jpg",
+  "image/png": "png",
+  "image/svg+xml": "svg",
+  "image/webp": "webp",
+};
+
+function extensionFromMimeType(mimeType: string): string {
+  return IMAGE_EXTENSION_BY_MIME[mimeType.trim().toLowerCase()] ?? "";
+}
+
+function extensionFromDataUrl(dataUrl: string): string {
+  const match = dataUrl.trim().match(/^data:([^;,]+)[;,]/i);
+  return match ? extensionFromMimeType(match[1]) : "";
+}
+
+function hasFileExtension(filename: string): boolean {
+  return /\.[a-z0-9]{2,5}$/i.test(filename.trim());
+}
+
+export function filenameWithMimeExtension(
+  filename: string,
+  mimeType: string,
+): string {
+  const trimmed = filename.trim();
+  if (!trimmed || hasFileExtension(trimmed)) {
+    return trimmed || "download";
+  }
+
+  const extension = extensionFromMimeType(mimeType);
+  return extension ? `${trimmed}.${extension}` : trimmed;
+}
+
+export function filenameWithDataUrlExtension(
+  filename: string,
+  dataUrl: string,
+): string {
+  const trimmed = filename.trim();
+  if (!trimmed || hasFileExtension(trimmed)) {
+    return trimmed || "download";
+  }
+
+  const extension = extensionFromDataUrl(dataUrl);
+  return extension ? `${trimmed}.${extension}` : trimmed;
+}
+
 export function triggerAnchorDownload(url: string, filename: string) {
   const a = document.createElement("a");
   a.href = url;

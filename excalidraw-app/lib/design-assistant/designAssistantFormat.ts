@@ -20,6 +20,49 @@ export function modelTitleFromGenerationOptions(
   return findModelPreferenceSkill(model)?.title ?? model;
 }
 
+function resolveAssistantSkillOrModelLabel(
+  model: string,
+  options?: {
+    skillsName?: string | null;
+    skillsType?: number | null;
+  },
+): string {
+  if (options?.skillsType != null) {
+    return modelTitleFromGenerationOptions(model, options.skillsName);
+  }
+  return modelTitleFromGenerationOptions(model);
+}
+
+/**
+ * 历史回放模型行展示名：
+ * - `skillsType` 有值：优先展示 skill 名
+ * - `skillsType` 无值：展示模型名
+ */
+export function resolveAssistantHistoryModelLabel(
+  model: string,
+  options?: {
+    skillsName?: string | null;
+    skillsType?: number | null;
+  },
+): string {
+  return resolveAssistantSkillOrModelLabel(model, options);
+}
+
+/**
+ * 发送时回复模型行展示名：
+ * - `skillsType` 有值：展示 skill 名
+ * - `skillsType` 无值：展示模型名
+ */
+export function resolveAssistantReplyModelLabel(
+  model: string,
+  options?: {
+    skillsName?: string | null;
+    skillsType?: number | null;
+  },
+): string {
+  return resolveAssistantSkillOrModelLabel(model, options);
+}
+
 /** 由 `model` 查完整偏好项（图标 URL 等） */
 export function modelPreferenceSkillFromGenerationOptions(model: string) {
   return findModelPreferenceSkill(model);

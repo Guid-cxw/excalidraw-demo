@@ -11,8 +11,8 @@ import {
 import {
   APP_USER_SESSION_CHANGED_EVENT,
   HOME_ENTRY_ROUTES,
+  ensureHomeUserLoggedInOrPrompt,
   isAppUserLoggedIn,
-  requestOpenHomeLoginDialog,
 } from "../../../lib";
 
 import { useCreateHbProject } from "../hooks/useCreateHbProject";
@@ -51,12 +51,18 @@ export const HomeEntrySidebar: React.FC = () => {
   }, [isLoggedIn]);
 
   const onUserCenterClick = useCallback(() => {
-    if (!isLoggedIn) {
-      requestOpenHomeLoginDialog();
+    if (!ensureHomeUserLoggedInOrPrompt()) {
       return;
     }
     setUserCenterOpen((value) => !value);
-  }, [isLoggedIn]);
+  }, []);
+
+  const onItemsClick = useCallback(() => {
+    if (!ensureHomeUserLoggedInOrPrompt()) {
+      return;
+    }
+    navigate(HOME_ENTRY_ROUTES.items);
+  }, [navigate]);
 
   const closeUserCenter = useCallback(() => {
     setUserCenterOpen(false);
@@ -102,7 +108,7 @@ export const HomeEntrySidebar: React.FC = () => {
             )}
             aria-label="项目"
             aria-current={isItems ? "page" : undefined}
-            onClick={() => navigate(HOME_ENTRY_ROUTES.items)}
+            onClick={onItemsClick}
           >
             <HomeFolderIcon size={20} />
           </button>

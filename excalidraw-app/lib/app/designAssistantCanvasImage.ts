@@ -52,6 +52,10 @@ export const DESIGN_ASSISTANT_PLACEHOLDER_DECOY_MARK =
 export const DESIGN_ASSISTANT_GENERATING_PLACEHOLDER_MARK =
   "designAssistantGeneratingPlaceholder" as const;
 
+/** 生成中占位上的临时文案，替换默认「生成中」；占位替换为结果后移除 */
+export const DESIGN_ASSISTANT_GENERATING_PLACEHOLDER_LABEL_MARK =
+  "designAssistantGeneratingPlaceholderLabel" as const;
+
 /** decoy 固定落在画布远外，避免随视口中心偏移而出现在可见区域 */
 const PLACEHOLDER_DECOY_OFFSCREEN_X = -1_000_000;
 const PLACEHOLDER_DECOY_OFFSCREEN_Y = -1_000_000;
@@ -62,8 +66,17 @@ function stripDesignAssistantPlaceholderEphemeralCustomDataKeys(
 ): Record<string, unknown> {
   const next = { ...customData };
   delete next[DESIGN_ASSISTANT_GENERATING_PLACEHOLDER_MARK];
+  delete next[DESIGN_ASSISTANT_GENERATING_PLACEHOLDER_LABEL_MARK];
   delete next[DESIGN_ASSISTANT_PLACEHOLDER_DECOY_MARK];
   return next;
+}
+
+export function readDesignAssistantGeneratingPlaceholderLabel(
+  customData: Record<string, unknown> | null | undefined,
+): string {
+  const raw =
+    customData?.[DESIGN_ASSISTANT_GENERATING_PLACEHOLDER_LABEL_MARK];
+  return typeof raw === "string" ? raw.trim() : "";
 }
 
 /** 出图 / 上传接口返回的 `fileId` 优先，否则按文件内容生成（占位轮播等本地图） */
@@ -1176,6 +1189,8 @@ export type ReplaceDesignAssistantCanvasImageOptions = {
   sceneFrame?: ReplaceDesignAssistantCanvasImageSceneFrame;
   /** auto 画幅：成图按解码后的实际像素尺寸替换，不锁定占位外框 */
   useActualImageDimensions?: boolean;
+  /** 仅替换图片文件，保留当前图元外框且不按透明内容自动裁剪 */
+  preserveElementFrame?: boolean;
 };
 
 function isValidReplaceSceneFrame(
@@ -1596,9 +1611,31 @@ export function isImageCropBlockedForCanvasElement(el: {
   return false;
 }
 
+function inferImageMimeFromBase64Payload(payload: string): string {
+  if (payload.startsWith("iVBORw0KGgo")) {
+    return MIME_TYPES.png;
+  }
+  if (payload.startsWith("/9j/")) {
+    return MIME_TYPES.jpg;
+  }
+  if (payload.startsWith("R0lGOD")) {
+    return MIME_TYPES.gif;
+  }
+  if (payload.startsWith("UklGR")) {
+    try {
+      if (atob(payload.slice(0, 24)).includes("WEBP")) {
+        return MIME_TYPES.webp;
+      }
+    } catch {
+      // ignore and fall through to default
+    }
+  }
+  return MIME_TYPES.jpg;
+}
+
 /**
  * 将接口返回的 `dataUrl` 规范为浏览器可用的 Data URL。
- * 支持完整 `data:image/...;base64,...` 或纯 base64（按 JPEG 包装）。
+ * 支持完整 `data:image/...;base64,...` 或纯 base64（优先按图片魔数推断 MIME）。
  */
 export function normalizeApiImageDataUrl(raw: string): DataURL {
   const s = raw.trim().replace(/\s/g, "");
@@ -1609,7 +1646,7 @@ export function normalizeApiImageDataUrl(raw: string): DataURL {
     return s as DataURL;
   }
   if (/^[A-Za-z0-9+/]+=*$/.test(s) && s.length >= 32) {
-    return `data:${MIME_TYPES.jpg};base64,${s}` as DataURL;
+    return `data:${inferImageMimeFromBase64Payload(s)};base64,${s}` as DataURL;
   }
   throw new Error("invalid dataUrl");
 }
@@ -1660,9 +1697,11 @@ async function replaceDesignAssistantCanvasImageWithBlob(
 
   const sceneFrame = options?.sceneFrame;
   const useSceneFrame = isValidReplaceSceneFrame(sceneFrame);
+  const preserveElementFrame = options?.preserveElementFrame === true;
   const contentW = contentBounds.width;
   const contentH = contentBounds.height;
   const hasContentCrop =
+    !preserveElementFrame &&
     !useSceneFrame &&
     (contentBounds.x > 0 ||
       contentBounds.y > 0 ||
@@ -1673,7 +1712,12 @@ async function replaceDesignAssistantCanvasImageWithBlob(
   let h: number;
   let centerX: number;
   let centerY: number;
-  if (useSceneFrame) {
+  if (preserveElementFrame) {
+    w = Math.max(1, Math.round(el.width));
+    h = Math.max(1, Math.round(el.height));
+    centerX = el.x + el.width / 2;
+    centerY = el.y + el.height / 2;
+  } else if (useSceneFrame) {
     w = Math.max(1, Math.round(sceneFrame.width));
     h = Math.max(1, Math.round(sceneFrame.height));
     centerX = sceneFrame.centerX;

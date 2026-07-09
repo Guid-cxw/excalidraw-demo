@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef } from "react";
 
 import {
+  HB_TEMPLATE_MODEL_DICT_TYPES,
   fetchHbLabelList,
   fetchHbSkillsList,
   fetchHbTemplateListByType,
@@ -14,39 +15,36 @@ import {
   type HbLabelListData,
   type HbSkillBookItem,
   type HbSkillsListData,
+  type HbTemplateModelDictType,
+  type HbTemplateModelDictOptionItem,
   type HbTemplateItem,
   type HbTemplateListByTypeData,
 } from "../../api/v1";
 import { appJotaiStore, atom, useAtomValue } from "../../app-jotai";
 
+import {
+  activeGenerationSize as activeGenerationSizeFromModelScope,
+  findSkillForMediaTypeFromLists,
+  normalizeGenerationOptionsForModelScopeFromLists,
+  patchGenerationSizeForMediaTypeFromLists,
+  resolveAspectRatioSizeForMediaTypeFromLists,
+  resolveDurationForMediaTypeFromLists,
+  resolveResolutionForMediaTypeFromLists,
+  resolveSkillModelForMediaTypeFromLists,
+} from "./hbTemplateModelSelection";
+
 // ---------------------------------------------------------------------------
 // 字典编码（与请求体 `type` 一致）
 // ---------------------------------------------------------------------------
-
-/** 需拉取的字典 `type` 列表 */
-export const HB_TEMPLATE_DICT_TYPES = [
-  "tpcc", // 图片画幅
-  "spcc", // 视频画幅
-  "qxd", // 清晰度
-  "spmx", // 视频模型
-  "tpmx", // 图片模型
-  "sc", // 时长
-] as const;
-
-export type HbTemplateDictType = typeof HB_TEMPLATE_DICT_TYPES[number];
 
 // ---------------------------------------------------------------------------
 // 启动拉取
 // ---------------------------------------------------------------------------
 
 const DICT_APPLIERS: Record<
-  HbTemplateDictType,
+  HbTemplateModelDictType,
   (data: HbTemplateListByTypeData) => void
 > = {
-  tpcc: applyTpccDictionary,
-  spcc: applySpccDictionary,
-  qxd: applyQxdDictionary,
-  sc: applyScDictionary,
   tpmx: applyTpmxDictionary,
   spmx: applySpmxDictionary,
 };
@@ -61,7 +59,7 @@ export async function loadHbTemplateDictionariesOnStartup(): Promise<void> {
   startupLoadStarted = true;
 
   await Promise.all([
-    ...HB_TEMPLATE_DICT_TYPES.map(async (type) => {
+    ...HB_TEMPLATE_MODEL_DICT_TYPES.map(async (type) => {
       try {
         const data = await fetchHbTemplateListByType({ type });
         DICT_APPLIERS[type](data);
@@ -96,7 +94,7 @@ export async function loadHbTemplateDictionariesOnStartup(): Promise<void> {
 export type ModelPreferenceTab = "image" | "video";
 
 // ---------------------------------------------------------------------------
-// tpcc / spcc · 画幅（`size`）
+// 公共选项类型
 // ---------------------------------------------------------------------------
 
 /** `{ value, label }` 下拉项；`title` 同时作为 value 与 label */
@@ -105,113 +103,237 @@ export type ChatLabelValueOption = {
   label: string;
 };
 
-function mapTemplateListToAspectRatioOptions(
-  data: HbTemplateListByTypeData,
+export type ChatResolutionOption = {
+  value: string;
+  label: string;
+  description: string;
+};
+
+export type ChatDurationOption = {
+  value: number;
+  label: string;
+  description: string;
+};
+
+/** `value` → 接口 `model`；`title` / `description` ← `copywriting`；`iconUrl` ← `file_id` */
+export type ChatModelPreferenceSkill = {
+  value: string;
+  title: string;
+  description: string;
+  iconUrl: string | null;
+  fileUploadCount: number | null;
+  fileExts: string | null;
+  aspectRatioOptions: readonly ChatLabelValueOption[];
+  resolutionOptions: readonly ChatResolutionOption[];
+  durationOptions: readonly ChatDurationOption[];
+};
+
+/** 加载前为空 */
+export const chatImageSkillsAtom = atom<readonly ChatModelPreferenceSkill[]>(
+  [],
+);
+
+/** 加载前为空 */
+export const chatVideoSkillsAtom = atom<readonly ChatModelPreferenceSkill[]>(
+  [],
+);
+
+function mapTemplateOptionListToAspectRatioOptions(
+  list: readonly HbTemplateModelDictOptionItem[] | null | undefined,
 ): readonly ChatLabelValueOption[] {
-  return data.list.map((item) => ({
+  return (list ?? []).map((item) => ({
     value: item.title,
     label: item.title,
   }));
 }
 
-/** 图片模型画幅；加载前为空 */
-export const chatImageAspectRatioOptionsAtom = atom<
-  readonly ChatLabelValueOption[]
->([]);
-
-/** 视频模型画幅；加载前为空 */
-export const chatVideoAspectRatioOptionsAtom = atom<
-  readonly ChatLabelValueOption[]
->([]);
-
-function applyAspectRatioDictionary(
-  targetAtom: typeof chatImageAspectRatioOptionsAtom,
-  data: HbTemplateListByTypeData,
-): void {
-  if (data.list.length === 0) {
-    return;
-  }
-  appJotaiStore.set(targetAtom, mapTemplateListToAspectRatioOptions(data));
+function mapTemplateOptionListToResolutionOptions(
+  list: readonly HbTemplateModelDictOptionItem[] | null | undefined,
+): readonly ChatResolutionOption[] {
+  return (list ?? []).map((item) => ({
+    value: item.title,
+    label: item.title,
+    description: "",
+  }));
 }
 
-function applyTpccDictionary(data: HbTemplateListByTypeData): void {
-  applyAspectRatioDictionary(chatImageAspectRatioOptionsAtom, data);
+function mapTemplateOptionListToDurationOptions(
+  list: readonly HbTemplateModelDictOptionItem[] | null | undefined,
+): readonly ChatDurationOption[] {
+  return (list ?? [])
+    .map((item) => {
+      const value = Number(item.title);
+      if (!Number.isFinite(value)) {
+        return null;
+      }
+      return {
+        value,
+        label: `${item.title}秒`,
+        description: "",
+      };
+    })
+    .filter((item): item is ChatDurationOption => item != null);
 }
 
-function applySpccDictionary(data: HbTemplateListByTypeData): void {
-  applyAspectRatioDictionary(chatVideoAspectRatioOptionsAtom, data);
+function mapTemplateItemToChatModelPreferenceSkill(
+  item: HbTemplateItem,
+): ChatModelPreferenceSkill {
+  const isVideoModel = item.type === "spmx";
+  return {
+    value: item.title,
+    title: item.title,
+    description: item.copywriting,
+    iconUrl: item.file_id,
+    fileUploadCount: item.file_upload_count,
+    fileExts: item.file_exts,
+    aspectRatioOptions: mapTemplateOptionListToAspectRatioOptions(
+      isVideoModel ? item.mx_spcc_list : item.mx_tpcc_list,
+    ),
+    resolutionOptions: mapTemplateOptionListToResolutionOptions(
+      isVideoModel ? item.mx_spqxd_list : item.mx_qxd_list,
+    ),
+    durationOptions: isVideoModel
+      ? mapTemplateOptionListToDurationOptions(item.mx_sc_list)
+      : [],
+  };
 }
+
+function applyTpmxDictionary(data: HbTemplateListByTypeData): void {
+  appJotaiStore.set(
+    chatImageSkillsAtom,
+    data.list.map(mapTemplateItemToChatModelPreferenceSkill),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// spmx · 视频模型（`model`，分区 video）
+// ---------------------------------------------------------------------------
+
+function applySpmxDictionary(data: HbTemplateListByTypeData): void {
+  appJotaiStore.set(
+    chatVideoSkillsAtom,
+    data.list.map(mapTemplateItemToChatModelPreferenceSkill),
+  );
+}
+
+function resolveSkillForMediaTypeFromLists(
+  type: ModelPreferenceTab,
+  model: string,
+  imageSkills: readonly ChatModelPreferenceSkill[],
+  videoSkills: readonly ChatModelPreferenceSkill[],
+): ChatModelPreferenceSkill | undefined {
+  return findSkillForMediaTypeFromLists(type, model, imageSkills, videoSkills);
+}
+
+function resolveSkillForMediaType(
+  type: ModelPreferenceTab,
+  model: string,
+): ChatModelPreferenceSkill | undefined {
+  return resolveSkillForMediaTypeFromLists(
+    type,
+    model,
+    appJotaiStore.get(chatImageSkillsAtom),
+    appJotaiStore.get(chatVideoSkillsAtom),
+  );
+}
+
+// ---------------------------------------------------------------------------
+// 画幅（`size`）
+// ---------------------------------------------------------------------------
 
 export const chatAspectRatioOptionsForMediaType = (
   type: ModelPreferenceTab,
+  model: string,
 ): readonly ChatLabelValueOption[] =>
-  type === "video"
-    ? appJotaiStore.get(chatVideoAspectRatioOptionsAtom)
-    : appJotaiStore.get(chatImageAspectRatioOptionsAtom);
+  resolveSkillForMediaType(type, model)?.aspectRatioOptions ?? [];
 
 export const useChatAspectRatioOptionsForMediaType = (
   mediaType: ModelPreferenceTab,
+  model: string,
 ): readonly ChatLabelValueOption[] => {
-  const imageOptions = useAtomValue(chatImageAspectRatioOptionsAtom);
-  const videoOptions = useAtomValue(chatVideoAspectRatioOptionsAtom);
+  const imageSkills = useAtomValue(chatImageSkillsAtom);
+  const videoSkills = useAtomValue(chatVideoSkillsAtom);
   return useMemo(
-    () => (mediaType === "video" ? videoOptions : imageOptions),
-    [mediaType, imageOptions, videoOptions],
+    () =>
+      resolveSkillForMediaTypeFromLists(
+        mediaType,
+        model,
+        imageSkills,
+        videoSkills,
+      )?.aspectRatioOptions ?? [],
+    [mediaType, model, imageSkills, videoSkills],
   );
 };
 
-export const defaultAspectRatioSizeForMediaType = (
-  type: ModelPreferenceTab,
-): string => chatAspectRatioOptionsForMediaType(type)[0]?.value ?? "";
-
 export const resolveAspectRatioSizeForMediaType = (
   type: ModelPreferenceTab,
+  model: string,
   current: string,
 ): string => {
-  const options = chatAspectRatioOptionsForMediaType(type);
-  return options.some((option) => option.value === current)
-    ? current
-    : defaultAspectRatioSizeForMediaType(type);
+  return resolveAspectRatioSizeForMediaTypeFromLists(
+    type,
+    model,
+    current,
+    appJotaiStore.get(chatImageSkillsAtom),
+    appJotaiStore.get(chatVideoSkillsAtom),
+  );
 };
 
 /** 当前 `type` 对应的画幅值 */
 export const activeGenerationSize = (
   options: Pick<ChatPanelGenerationOptions, "type" | "imageSize" | "videoSize">,
-): string =>
-  options.type === "video" ? options.videoSize : options.imageSize;
+): string => activeGenerationSizeFromModelScope(options);
 
 /** 仅更新当前媒体类型的画幅，不影响另一类 */
 export const patchGenerationSizeForMediaType = (
   type: ModelPreferenceTab,
+  model: string,
   size: string,
   prev: Pick<ChatPanelGenerationOptions, "imageSize" | "videoSize">,
 ): Pick<ChatPanelGenerationOptions, "imageSize" | "videoSize"> => {
-  const validated = resolveAspectRatioSizeForMediaType(type, size);
-  return type === "video"
-    ? { imageSize: prev.imageSize, videoSize: validated }
-    : { imageSize: validated, videoSize: prev.videoSize };
+  return patchGenerationSizeForMediaTypeFromLists(
+    type,
+    model,
+    size,
+    prev,
+    appJotaiStore.get(chatImageSkillsAtom),
+    appJotaiStore.get(chatVideoSkillsAtom),
+  );
 };
 
-/** 初始化双画幅：当前媒体类型用 override 或字典默认，另一类保留字典默认 */
+/** 初始化双画幅：当前媒体类型用 override 或模型默认，另一类保留各自默认 */
 export function resolveGenerationSizes(
   defaults: Pick<ChatPanelGenerationOptions, "imageSize" | "videoSize">,
   mediaKind: ModelPreferenceTab,
+  model: string,
   overrideSize?: string,
 ): Pick<ChatPanelGenerationOptions, "imageSize" | "videoSize"> {
   const activeRaw =
     overrideSize ||
     (mediaKind === "video" ? defaults.videoSize : defaults.imageSize) ||
     "1:1";
-  const active = resolveAspectRatioSizeForMediaType(mediaKind, activeRaw);
+  const active = resolveAspectRatioSizeForMediaType(
+    mediaKind,
+    model,
+    activeRaw,
+  );
   return {
     imageSize:
       mediaKind === "image"
         ? active
-        : resolveAspectRatioSizeForMediaType("image", defaults.imageSize),
+        : resolveAspectRatioSizeForMediaType(
+            "image",
+            defaultSkillModelForMediaType("image"),
+            defaults.imageSize,
+          ),
     videoSize:
       mediaKind === "video"
         ? active
-        : resolveAspectRatioSizeForMediaType("video", defaults.videoSize),
+        : resolveAspectRatioSizeForMediaType(
+            "video",
+            defaultSkillModelForMediaType("video"),
+            defaults.videoSize,
+          ),
   };
 }
 
@@ -242,120 +364,105 @@ export function buildChatStreamNewRequestBody(
 }
 
 // ---------------------------------------------------------------------------
-// qxd · 清晰度（`resolution`，仅图像）
+// 清晰度（`resolution`）
 // ---------------------------------------------------------------------------
 
-export type ChatResolutionOption = {
-  value: string;
-  label: string;
-  description: string;
+export const chatResolutionOptionsForMediaType = (
+  type: ModelPreferenceTab,
+  model: string,
+): readonly ChatResolutionOption[] =>
+  resolveSkillForMediaType(type, model)?.resolutionOptions ?? [];
+
+export const useChatResolutionOptionsForMediaType = (
+  mediaType: ModelPreferenceTab,
+  model: string,
+): readonly ChatResolutionOption[] => {
+  const imageSkills = useAtomValue(chatImageSkillsAtom);
+  const videoSkills = useAtomValue(chatVideoSkillsAtom);
+  return useMemo(
+    () =>
+      resolveSkillForMediaTypeFromLists(
+        mediaType,
+        model,
+        imageSkills,
+        videoSkills,
+      )?.resolutionOptions ?? [],
+    [mediaType, model, imageSkills, videoSkills],
+  );
 };
 
-/** 加载前为空 */
-export const chatResolutionOptionsAtom = atom<readonly ChatResolutionOption[]>(
-  [],
-);
-
-function applyQxdDictionary(data: HbTemplateListByTypeData): void {
-  if (data.list.length === 0) {
-    return;
-  }
-  appJotaiStore.set(
-    chatResolutionOptionsAtom,
-    data.list.map((item) => ({
-      value: item.title,
-      label: item.title,
-      description: item.copywriting,
-    })),
+export const resolveResolutionForMediaType = (
+  type: ModelPreferenceTab,
+  model: string,
+  current: string,
+): string => {
+  return resolveResolutionForMediaTypeFromLists(
+    type,
+    model,
+    current,
+    appJotaiStore.get(chatImageSkillsAtom),
+    appJotaiStore.get(chatVideoSkillsAtom),
   );
-}
-
-// ---------------------------------------------------------------------------
-// sc · 时长（`time`，仅视频）
-// ---------------------------------------------------------------------------
-
-export type ChatDurationOption = {
-  value: number;
-  label: string;
-  description: string;
 };
 
-/** 加载前为空 */
-export const chatDurationOptionsAtom = atom<readonly ChatDurationOption[]>([]);
-
-function applyScDictionary(data: HbTemplateListByTypeData): void {
-  if (data.list.length === 0) {
-    return;
-  }
-  appJotaiStore.set(
-    chatDurationOptionsAtom,
-    data.list.map((item) => ({
-      value: Number(item.title),
-      label: `${item.title}秒`,
-      description: item.copywriting,
-    })),
-  );
-}
-
 // ---------------------------------------------------------------------------
-// tpmx · 图片模型（`model`，分区 image）
+// 时长（`time`，仅视频）
 // ---------------------------------------------------------------------------
 
-/** `value` → 接口 `model`；`title` / `description` ← `copywriting`；`iconUrl` ← `file_id` */
-export type ChatModelPreferenceSkill = {
-  value: string;
-  title: string;
-  description: string;
-  iconUrl: string | null;
-  fileUploadCount: number | null;
-  fileExts: string | null;
+export const chatDurationOptionsForMediaType = (
+  type: ModelPreferenceTab,
+  model: string,
+): readonly ChatDurationOption[] =>
+  type === "video"
+    ? resolveSkillForMediaType(type, model)?.durationOptions ?? []
+    : [];
+
+export const useChatDurationOptionsForMediaType = (
+  mediaType: ModelPreferenceTab,
+  model: string,
+): readonly ChatDurationOption[] => {
+  const imageSkills = useAtomValue(chatImageSkillsAtom);
+  const videoSkills = useAtomValue(chatVideoSkillsAtom);
+  return useMemo(() => {
+    if (mediaType !== "video") {
+      return [];
+    }
+    return (
+      resolveSkillForMediaTypeFromLists(
+        mediaType,
+        model,
+        imageSkills,
+        videoSkills,
+      )?.durationOptions ?? []
+    );
+  }, [mediaType, model, imageSkills, videoSkills]);
 };
 
-/** 加载前为空 */
-export const chatImageSkillsAtom = atom<readonly ChatModelPreferenceSkill[]>(
-  [],
-);
-
-function mapTemplateItemToChatModelPreferenceSkill(
-  item: HbTemplateItem,
-): ChatModelPreferenceSkill {
-  return {
-    value: item.title,
-    title: item.title,
-    description: item.copywriting,
-    iconUrl: item.file_id,
-    fileUploadCount: item.file_upload_count,
-    fileExts: item.file_exts,
-  };
-}
-
-function applyTpmxDictionary(data: HbTemplateListByTypeData): void {
-  if (data.list.length === 0) {
-    return;
-  }
-  appJotaiStore.set(
-    chatImageSkillsAtom,
-    data.list.map(mapTemplateItemToChatModelPreferenceSkill),
+export const resolveDurationForMediaType = (
+  type: ModelPreferenceTab,
+  model: string,
+  current: number,
+): number => {
+  return resolveDurationForMediaTypeFromLists(
+    type,
+    model,
+    current,
+    appJotaiStore.get(chatImageSkillsAtom),
+    appJotaiStore.get(chatVideoSkillsAtom),
   );
-}
+};
 
-// ---------------------------------------------------------------------------
-// spmx · 视频模型（`model`，分区 video）
-// ---------------------------------------------------------------------------
-
-/** 加载前为空 */
-export const chatVideoSkillsAtom = atom<readonly ChatModelPreferenceSkill[]>(
-  [],
-);
-
-function applySpmxDictionary(data: HbTemplateListByTypeData): void {
-  if (data.list.length === 0) {
-    return;
-  }
-  appJotaiStore.set(
-    chatVideoSkillsAtom,
-    data.list.map(mapTemplateItemToChatModelPreferenceSkill),
-  );
+export function normalizeGenerationOptionsForActiveModel<
+  T extends Pick<
+    ChatPanelGenerationOptions,
+    "type" | "model" | "imageSize" | "videoSize" | "resolution" | "time"
+  >,
+>(options: T): T {
+  return normalizeGenerationOptionsForModelScopeFromLists(
+    options,
+    appJotaiStore.get(chatImageSkillsAtom),
+    appJotaiStore.get(chatVideoSkillsAtom),
+  ) as T;
 }
 
 // ---------------------------------------------------------------------------
@@ -369,20 +476,19 @@ export type GenerationOptionsDictDefaults = Pick<
 
 /** 从已加载的字典 atom 组装默认出图参数（`model` 取 tpmx 首项） */
 export function getDefaultGenerationOptionsFromDict(): ChatPanelGenerationOptions {
-  const imageAspect = appJotaiStore.get(chatImageAspectRatioOptionsAtom);
-  const videoAspect = appJotaiStore.get(chatVideoAspectRatioOptionsAtom);
-  const resolutionOpts = appJotaiStore.get(chatResolutionOptionsAtom);
-  const duration = appJotaiStore.get(chatDurationOptionsAtom);
   const imageSkills = appJotaiStore.get(chatImageSkillsAtom);
+  const videoSkills = appJotaiStore.get(chatVideoSkillsAtom);
+  const defaultImageSkill = imageSkills[0];
+  const defaultVideoSkill = videoSkills[0];
 
   return {
     type: "image",
-    model: imageSkills[0]?.value ?? "",
-    imageSize: imageAspect[0]?.value ?? "",
-    videoSize: videoAspect[0]?.value ?? "",
+    model: defaultImageSkill?.value ?? "",
+    imageSize: defaultImageSkill?.aspectRatioOptions[0]?.value ?? "",
+    videoSize: defaultVideoSkill?.aspectRatioOptions[0]?.value ?? "",
     quality: "medium",
-    resolution: resolutionOpts[0]?.value ?? "",
-    time: duration[0]?.value ?? 0,
+    resolution: defaultImageSkill?.resolutionOptions[0]?.value ?? "",
+    time: defaultVideoSkill?.durationOptions[0]?.value ?? 0,
     conversationId: "",
     image: [],
     user_upload_file_ids: [],
@@ -395,36 +501,23 @@ export function useGenerationOptionsDictDefaults(
   onApply: (defaults: GenerationOptionsDictDefaults) => void,
 ): void {
   const imageSkills = useAtomValue(chatImageSkillsAtom);
-  const imageAspectOptions = useAtomValue(chatImageAspectRatioOptionsAtom);
-  const videoAspectOptions = useAtomValue(chatVideoAspectRatioOptionsAtom);
-  const resolutionOptions = useAtomValue(chatResolutionOptionsAtom);
-  const durationOptions = useAtomValue(chatDurationOptionsAtom);
+  const videoSkills = useAtomValue(chatVideoSkillsAtom);
   const syncedRef = useRef(false);
 
   const defaults = useMemo((): GenerationOptionsDictDefaults | null => {
-    if (
-      imageSkills.length === 0 ||
-      imageAspectOptions.length === 0 ||
-      videoAspectOptions.length === 0 ||
-      resolutionOptions.length === 0 ||
-      durationOptions.length === 0
-    ) {
+    const defaultImageSkill = imageSkills[0];
+    const defaultVideoSkill = videoSkills[0];
+    if (!defaultImageSkill || !defaultVideoSkill) {
       return null;
     }
     return {
-      model: imageSkills[0]!.value,
-      imageSize: imageAspectOptions[0]!.value,
-      videoSize: videoAspectOptions[0]!.value,
-      resolution: resolutionOptions[0]!.value,
-      time: durationOptions[0]!.value,
+      model: defaultImageSkill.value,
+      imageSize: defaultImageSkill.aspectRatioOptions[0]?.value ?? "",
+      videoSize: defaultVideoSkill.aspectRatioOptions[0]?.value ?? "",
+      resolution: defaultImageSkill.resolutionOptions[0]?.value ?? "",
+      time: defaultVideoSkill.durationOptions[0]?.value ?? 0,
     };
-  }, [
-    imageSkills,
-    imageAspectOptions,
-    videoAspectOptions,
-    resolutionOptions,
-    durationOptions,
-  ]);
+  }, [imageSkills, videoSkills]);
 
   useEffect(() => {
     if (!defaults || syncedRef.current) {
@@ -467,7 +560,7 @@ export const findModelPreferenceSkill = (
   model: string,
 ): ChatModelPreferenceSkill | undefined => {
   const skills = getAllChatModelPreferenceSkills();
-  return skills.find((skill) => skill.value === model) ?? skills[0];
+  return skills.find((skill) => skill.value === model);
 };
 
 export const useChatModelPreferenceSections =
@@ -523,10 +616,12 @@ export const resolveSkillModelForMediaType = (
   type: ModelPreferenceTab,
   current: string,
 ): string => {
-  const skills = chatSkillsForMediaType(type);
-  return skills.some((skill) => skill.value === current)
-    ? current
-    : defaultSkillModelForMediaType(type);
+  return resolveSkillModelForMediaTypeFromLists(
+    type,
+    current,
+    appJotaiStore.get(chatImageSkillsAtom),
+    appJotaiStore.get(chatVideoSkillsAtom),
+  );
 };
 
 // ---------------------------------------------------------------------------
@@ -546,9 +641,6 @@ export const inspirationCategoryTabsAtom = atom<
 >([]);
 
 function applyInspirationLabelList(data: HbLabelListData): void {
-  if (data.list.length === 0) {
-    return;
-  }
   appJotaiStore.set(
     inspirationCategoryTabsAtom,
     data.list.map((item) => ({
@@ -567,9 +659,6 @@ function applyInspirationLabelList(data: HbLabelListData): void {
 export const hbSkillBookItemsAtom = atom<readonly HbSkillBookItem[]>([]);
 
 function applyHbSkillBookList(data: HbSkillsListData): void {
-  if (data.list.length === 0) {
-    return;
-  }
   appJotaiStore.set(hbSkillBookItemsAtom, data.list);
 }
 

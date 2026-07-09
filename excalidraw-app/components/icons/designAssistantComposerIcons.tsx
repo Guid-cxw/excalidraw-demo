@@ -44,6 +44,16 @@ export const DurationToolIcon = () => (
   </svg>
 );
 
+/** 生成参数总入口（滑杆示意） */
+export const GenerationConfigToolIcon = () => (
+  <svg width={20} height={20} viewBox="0 0 24 24" fill="none" aria-hidden>
+    <path
+      fill="currentColor"
+      d="M14.443 13.086a4 4 0 0 1 3.898 3.1h3.509a.4.4 0 0 1 .4.4v1a.4.4 0 0 1-.4.4h-3.51a4 4 0 0 1-7.793 0H2.15a.4.4 0 0 1-.4-.4v-1c0-.222.18-.4.4-.4h8.396a4 4 0 0 1 3.897-3.1m0 1.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4M9.71 2.953a4 4 0 0 1 3.896 3.1h8.245a.4.4 0 0 1 .4.4v1a.4.4 0 0 1-.4.4h-8.245a4 4 0 0 1-7.793 0H2.15a.4.4 0 0 1-.4-.4v-1c0-.221.18-.4.4-.4h3.662a4 4 0 0 1 3.897-3.1m0 1.8a2.2 2.2 0 1 0 0 4.4 2.2 2.2 0 0 0 0-4.4"
+    />
+  </svg>
+);
+
 /** 模型偏好（画布输入栏工具按钮固定图标） */
 export const ModelPreferenceToolIcon = () => (
   <svg width={20} height={20} viewBox="0 0 24 24" fill="none" aria-hidden>
@@ -202,6 +212,19 @@ export function AspectRatioShapeIcon({
             width="8"
             height="18"
             rx="1.25"
+            {...aspectShapeStroke}
+          />
+        </svg>
+      );
+    case "9:21":
+      return (
+        <svg className={svgClassName} viewBox="0 0 32 20" aria-hidden>
+          <rect
+            x="12"
+            y="0"
+            width="8"
+            height="20"
+            rx="1"
             {...aspectShapeStroke}
           />
         </svg>

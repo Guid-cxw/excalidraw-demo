@@ -44,3 +44,24 @@ export const CanvasMdTextIcon: React.FC = () => (
     </text>
   </svg>
 );
+
+/** 画布 MD 工具栏：镜头拆分 */
+export const CanvasMdShotSplitIcon: React.FC<{
+  className?: string;
+}> = ({ className }) => (
+  <svg
+    aria-hidden
+    viewBox="0 0 24 24"
+    width="20"
+    height="20"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.75"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+  >
+    <rect x="3.5" y="5" width="17" height="14" rx="2.5" />
+    <path d="M12 5v14M7.5 9h1M7.5 12h1M7.5 15h1M15.5 9h1M15.5 12h1M15.5 15h1" />
+  </svg>
+);

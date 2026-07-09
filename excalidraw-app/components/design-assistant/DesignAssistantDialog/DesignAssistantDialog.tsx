@@ -28,6 +28,7 @@ import {
 } from "../../../lib";
 import {
   getDefaultGenerationOptionsFromDict,
+  normalizeGenerationOptionsForActiveModel,
   resolveSkillModelForMediaType,
   useGenerationOptionsDictDefaults,
   type GenerationOptionsDictDefaults,
@@ -313,12 +314,12 @@ export const DesignAssistantModal: React.FC<{
         : initialGenerationOptions.type != null
         ? resolveSkillModelForMediaType(type, prev.model)
         : prev.model;
-      return {
+      return normalizeGenerationOptionsForActiveModel({
         ...prev,
         ...initialGenerationOptions,
         type,
         model,
-      };
+      });
     });
     if (!initialComposerAutoSend) {
       onInitialGenerationOptionsApplied?.();

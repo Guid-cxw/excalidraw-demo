@@ -53,8 +53,7 @@ export const ComposerModelPicker: React.FC<ComposerModelPickerProps> = ({
 
   const closeMenu = useCallback(() => {
     setMenuOpen(false);
-    onMenuOpenChange?.(false);
-  }, [onMenuOpenChange]);
+  }, []);
 
   useEffect(() => {
     if (!closeMenuRef) {
@@ -66,14 +65,14 @@ export const ComposerModelPicker: React.FC<ComposerModelPickerProps> = ({
     };
   }, [closeMenu, closeMenuRef]);
 
+  useEffect(() => {
+    onMenuOpenChange?.(menuOpen);
+  }, [menuOpen, onMenuOpenChange]);
+
   const toggleMenu = useCallback(() => {
-    setMenuOpen((open) => {
-      const next = !open;
-      onMenuOpenChange?.(next);
-      return next;
-    });
+    setMenuOpen((open) => !open);
     anchorRef.current?.blur();
-  }, [onMenuOpenChange]);
+  }, []);
 
   useCloseOnPointerDownOutside(menuOpen, anchorRef, menuRef, closeMenu);
 

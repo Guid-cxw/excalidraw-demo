@@ -61,6 +61,48 @@ export const ToolbarChevronDownIcon: React.FC<
   </svg>
 );
 
+/** 画布优化布局（按图片 / 视频 / MD 分区排列） */
+export const CanvasOrganizeIcon: React.FC<IconProps> = ({ size = 16 }) => (
+  <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden>
+    <rect
+      x="1.5"
+      y="1.5"
+      width="5"
+      height="5"
+      rx="1"
+      stroke="currentColor"
+      strokeWidth="1.25"
+    />
+    <rect
+      x="9.5"
+      y="1.5"
+      width="5"
+      height="5"
+      rx="1"
+      stroke="currentColor"
+      strokeWidth="1.25"
+    />
+    <rect
+      x="1.5"
+      y="9.5"
+      width="5"
+      height="5"
+      rx="1"
+      stroke="currentColor"
+      strokeWidth="1.25"
+    />
+    <rect
+      x="9.5"
+      y="9.5"
+      width="5"
+      height="5"
+      rx="1"
+      stroke="currentColor"
+      strokeWidth="1.25"
+    />
+  </svg>
+);
+
 /** 历史对话搜索 */
 export const HistorySearchIcon: React.FC<IconProps> = ({ size = 16 }) => (
   <svg width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden>

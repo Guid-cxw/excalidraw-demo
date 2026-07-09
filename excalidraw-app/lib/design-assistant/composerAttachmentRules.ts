@@ -2,7 +2,8 @@ import { isSupportedCanvasVideoUploadFile } from "../app/canvasUploadVideoInsert
 
 import type { UserMessageSegment } from "./generationOptions";
 
-export type ComposerAttachmentKind = "image" | "video";
+export type ComposerAttachmentMediaType = "image" | "video";
+export type ComposerAttachmentKind = ComposerAttachmentMediaType | "mixed";
 
 export const COMPOSER_IMAGE_FILE_INPUT_ACCEPT = "image/*";
 
@@ -20,6 +21,20 @@ const IMAGE_FILE_EXTENSIONS = new Set([
 
 const VIDEO_FILE_EXTENSIONS = new Set(["m4v", "mov", "mp4", "webm"]);
 
+const MIME_EXTENSION_ALIASES = new Map<string, readonly string[]>([
+  ["image/apng", ["apng"]],
+  ["image/avif", ["avif"]],
+  ["image/bmp", ["bmp"]],
+  ["image/gif", ["gif"]],
+  ["image/jpeg", ["jpg", "jpeg"]],
+  ["image/png", ["png"]],
+  ["image/svg+xml", ["svg"]],
+  ["image/webp", ["webp"]],
+  ["video/mp4", ["mp4", "m4v"]],
+  ["video/quicktime", ["mov"]],
+  ["video/webm", ["webm"]],
+]);
+
 export function normalizeAttachmentFileExts(
   fileExts: string | null | undefined,
 ) {
@@ -35,9 +50,7 @@ export function attachmentAcceptFromFileExts(fileExts: readonly string[]) {
   if (fileExts.length === 0) {
     return COMPOSER_IMAGE_FILE_INPUT_ACCEPT;
   }
-  return fileExts
-    .map((ext) => (ext.includes("/") ? ext : `.${ext}`))
-    .join(",");
+  return fileExts.map((ext) => (ext.includes("/") ? ext : `.${ext}`)).join(",");
 }
 
 export function attachmentFileMatchesExts(
@@ -56,7 +69,10 @@ export function attachmentFileMatchesExts(
     if (ext.includes("/")) {
       return mime === ext;
     }
-    return fileExt === ext;
+    return (
+      fileExt === ext ||
+      (MIME_EXTENSION_ALIASES.get(mime)?.includes(ext) ?? false)
+    );
   });
 }
 
@@ -97,15 +113,31 @@ export function attachmentKindFromFileExts(
 ): ComposerAttachmentKind {
   const allowsImage = fileExtsAllowImage(fileExts);
   const allowsVideo = fileExtsAllowVideo(fileExts);
+  if (allowsImage && allowsVideo) {
+    return "mixed";
+  }
   if (allowsVideo && !allowsImage) {
     return "video";
   }
   return "image";
 }
 
-export function resolveAttachmentUploadCount(
-  count: number | null | undefined,
-) {
+export function inferAttachmentMediaTypeFromFile(file: {
+  name: string;
+  type: string;
+}): ComposerAttachmentMediaType {
+  const mime = file.type.toLowerCase();
+  if (mime.startsWith("video/")) {
+    return "video";
+  }
+  const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+  if (VIDEO_FILE_EXTENSIONS.has(ext)) {
+    return "video";
+  }
+  return "image";
+}
+
+export function resolveAttachmentUploadCount(count: number | null | undefined) {
   const n = typeof count === "number" ? count : Number(count);
   if (!Number.isFinite(n)) {
     return 0;
@@ -119,7 +151,10 @@ export function isAllowedAttachmentFile(
   fileExts: readonly string[],
 ) {
   const kindSupported =
-    kind === "video"
+    kind === "mixed"
+      ? isSupportedCanvasVideoUploadFile(file) ||
+        isSupportedImageAttachmentFile(file)
+      : kind === "video"
       ? isSupportedCanvasVideoUploadFile(file)
       : isSupportedImageAttachmentFile(file);
   return kindSupported && attachmentFileMatchesExts(file, fileExts);
@@ -127,8 +162,8 @@ export function isAllowedAttachmentFile(
 
 export function inferComposerChipMediaType(seg: {
   fileName: string;
-  mediaType?: "image" | "video";
-}): "image" | "video" {
+  mediaType?: ComposerAttachmentMediaType;
+}): ComposerAttachmentMediaType {
   if (seg.mediaType === "video") {
     return "video";
   }
@@ -141,11 +176,16 @@ export function inferComposerChipMediaType(seg: {
 
 /** 历史消息复制粘贴：参考图/视频胶囊是否匹配当前附件规则 */
 export function isAllowedComposerChipSegment(
-  seg: { fileName: string; mediaType?: "image" | "video" },
+  seg: { fileName: string; mediaType?: ComposerAttachmentMediaType },
   kind: ComposerAttachmentKind,
   fileExts: readonly string[],
 ) {
   const chipMedia = inferComposerChipMediaType(seg);
+  if (kind === "mixed") {
+    return chipMedia === "video"
+      ? fileExts.length === 0 || fileExtsAllowVideo(fileExts)
+      : fileExts.length === 0 || fileExtsAllowImage(fileExts);
+  }
   if (kind === "video") {
     if (chipMedia !== "video") {
       return false;

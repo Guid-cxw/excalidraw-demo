@@ -11,6 +11,8 @@ import { ToolButton } from "./ToolButton";
 
 import "./ToolPopover.scss";
 
+import { usePreferToolbarTapFlyout } from "../hooks/usePreferToolbarTapFlyout";
+
 import { useExcalidrawContainer } from "./App";
 
 import type { AppClassProperties } from "../types";
@@ -53,6 +55,7 @@ export const ToolPopover = ({
   const isActive = displayedOption.type === currentType;
   const SIDE_OFFSET = 32 / 2 + 10;
   const { container } = useExcalidrawContainer();
+  const preferTapFlyout = usePreferToolbarTapFlyout();
 
   // if currentType is not in options, close popup
   if (!options.some((o) => o.type === currentType) && isPopupOpen) {
@@ -115,6 +118,9 @@ export const ToolPopover = ({
               }
               app.setActiveTool({ type: type as any });
               onToolChange?.(type);
+              if (preferTapFlyout) {
+                setIsPopupOpen(false);
+              }
             }}
           />
         ))}

@@ -73,7 +73,10 @@ export const HomeInspirationGridSkeleton: React.FC = () => {
       })),
     [],
   );
-  const { gridRef, columns } = useInspirationMasonryColumns(skeletonTiles);
+  const { gridRef, columns } = useInspirationMasonryColumns(
+    skeletonTiles,
+    (tile) => tile.height,
+  );
 
   return (
     <div
@@ -110,7 +113,10 @@ export const HomeInspirationSkeleton: React.FC = () => {
       })),
     [],
   );
-  const { gridRef, columns } = useInspirationMasonryColumns(skeletonTiles);
+  const { gridRef, columns } = useInspirationMasonryColumns(
+    skeletonTiles,
+    (tile) => tile.height,
+  );
 
   return (
     <div

@@ -1,5 +1,6 @@
 import clsx from "clsx";
 import { HoverCard } from "radix-ui";
+import { useCallback, useRef, useState } from "react";
 
 import { capitalizeString } from "@excalidraw/common";
 
@@ -9,6 +10,8 @@ import { t } from "../i18n";
 import { useExcalidrawContainer } from "./App";
 import { getToolbarTools } from "./shapes";
 import { ToolButton } from "./ToolButton";
+import { usePreferToolbarTapFlyout } from "../hooks/usePreferToolbarTapFlyout";
+import { useDismissTapFlyoutOnOutsidePointerDown } from "../hooks/useDismissTapFlyoutOnOutsidePointerDown";
 
 import "./ShapesToolbarFlyout.scss";
 
@@ -161,6 +164,7 @@ function renderFlyoutRowToolButton(
   entry: FlyoutToolbarEntry,
   activeToolType: string,
   app: AppClassProperties,
+  onAfterSelect?: () => void,
 ) {
   const label = t(`toolBar.${entry.value}`);
   const { shortcut, keybindingLabel } = getToolbarShortcutParts(entry);
@@ -184,6 +188,7 @@ function renderFlyoutRowToolButton(
           trackEvent("toolbar", entry.value, "ui");
         }
         app.setActiveTool({ type: entry.value });
+        onAfterSelect?.();
       }}
     />
   );
@@ -195,6 +200,7 @@ function renderFlyoutSection(
   activeToolType: string,
   app: AppClassProperties,
   sectionClassName?: string,
+  onAfterSelect?: () => void,
 ) {
   if (entries.length === 0) {
     return null;
@@ -204,7 +210,12 @@ function renderFlyoutSection(
       <div className="ShapesToolbarFlyout__heading">{t(headingKey)}</div>
       <div className="ShapesToolbarFlyout__row">
         {entries.map((entry) =>
-          renderFlyoutRowToolButton(entry, activeToolType, app),
+          renderFlyoutRowToolButton(
+            entry,
+            activeToolType,
+            app,
+            onAfterSelect,
+          ),
         )}
       </div>
     </div>
@@ -223,7 +234,22 @@ export const ShapesToolbarFlyout = ({
   UIOptions,
 }: ShapesToolbarFlyoutProps) => {
   const { container } = useExcalidrawContainer();
+  const preferTapFlyout = usePreferToolbarTapFlyout();
+  const [isFlyoutOpen, setIsFlyoutOpen] = useState(false);
+  const triggerRef = useRef<HTMLDivElement>(null);
   const allEntries = getFlyoutToolbarGroupEntries(app, UIOptions);
+
+  const closeFlyout = useCallback(() => {
+    setIsFlyoutOpen(false);
+  }, []);
+
+  useDismissTapFlyoutOnOutsidePointerDown({
+    enabled: preferTapFlyout,
+    isOpen: isFlyoutOpen,
+    onClose: closeFlyout,
+    triggerRef,
+    contentSelector: ".ShapesToolbarFlyout-content",
+  });
 
   if (allEntries.length === 0) {
     return null;
@@ -271,9 +297,25 @@ export const ShapesToolbarFlyout = ({
   const groupActive = allEntries.some((e) => e.value === activeTool.type);
 
   return (
-    <HoverCard.Root openDelay={120} closeDelay={80}>
+    <HoverCard.Root
+      open={preferTapFlyout ? isFlyoutOpen : undefined}
+      onOpenChange={preferTapFlyout ? setIsFlyoutOpen : undefined}
+      openDelay={preferTapFlyout ? 0 : 120}
+      closeDelay={preferTapFlyout ? 0 : 80}
+    >
       <HoverCard.Trigger asChild>
-        <div className="ShapesToolbarFlyout__trigger-wrap">
+        <div
+          ref={triggerRef}
+          className="ShapesToolbarFlyout__trigger-wrap"
+          onClick={
+            preferTapFlyout
+              ? (event) => {
+                  event.stopPropagation();
+                  setIsFlyoutOpen((open) => !open);
+                }
+              : undefined
+          }
+        >
           <ToolButton
             className={clsx("Shape", {
               fillable: displayed.fillable,
@@ -283,7 +325,7 @@ export const ShapesToolbarFlyout = ({
             icon={displayed.icon}
             checked={groupActive}
             name="editor-current-shape"
-            showTooltip={false}
+            showTooltip={!preferTapFlyout}
             keyBindingLabel={keybindingLabel}
             aria-label={t("toolBar.shapeTextToolsFlyout")}
             aria-keyshortcuts={shortcut}
@@ -294,6 +336,9 @@ export const ShapesToolbarFlyout = ({
               }
             }}
             onChange={() => {
+              if (preferTapFlyout) {
+                return;
+              }
               if (app.state.activeTool.type !== displayed.value) {
                 trackEvent("toolbar", displayed.value, "ui");
               }
@@ -304,19 +349,21 @@ export const ShapesToolbarFlyout = ({
       </HoverCard.Trigger>
       {/* forceMount 会在关闭后仍挂载 Popper 层，与「更多工具」下拉同 z-index 时易挡住其可点区域 */}
       <HoverCard.Portal container={container ?? undefined}>
-        <HoverCard.Content
-          className="ShapesToolbarFlyout-content"
-          side="bottom"
-          align="center"
-          sideOffset={TOOLBAR_HOVER_FLYOUT_SIDE_OFFSET}
-          collisionPadding={8}
-          collisionBoundary={container ?? undefined}
-        >
+          <HoverCard.Content
+            className="ShapesToolbarFlyout-content"
+            side="bottom"
+            align="center"
+            sideOffset={TOOLBAR_HOVER_FLYOUT_SIDE_OFFSET}
+            collisionPadding={8}
+            collisionBoundary={container ?? undefined}
+          >
           {renderFlyoutSection(
             "toolBar.shapeToolsFlyout",
             shapeEntries,
             activeTool.type,
             app,
+            undefined,
+            preferTapFlyout ? closeFlyout : undefined,
           )}
           {renderFlyoutSection(
             "toolBar.textToolsFlyout",
@@ -326,6 +373,7 @@ export const ShapesToolbarFlyout = ({
             shapeEntries.length > 0
               ? "ShapesToolbarFlyout__section--text"
               : undefined,
+            preferTapFlyout ? closeFlyout : undefined,
           )}
         </HoverCard.Content>
       </HoverCard.Portal>

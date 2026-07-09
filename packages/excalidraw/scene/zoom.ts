@@ -6,11 +6,11 @@ import {
 
 import type { AppState, NormalizedZoomValue } from "../types";
 
-/** Zoom out: 1% step at ≤10%, otherwise 10%. */
+/** Zoom out: 1% step at ≤10%, otherwise 4%. */
 export const getZoomOutButtonStep = (zoomValue: number): number =>
   zoomValue <= ZOOM_FINE_THRESHOLD ? ZOOM_STEP_LOW : ZOOM_STEP;
 
-/** Zoom in: 1% step below 10%; at 10% and above use 10%. */
+/** Zoom in: 1% step below 10%; at 10% and above use 4%. */
 export const getZoomInButtonStep = (zoomValue: number): number =>
   zoomValue < ZOOM_FINE_THRESHOLD ? ZOOM_STEP_LOW : ZOOM_STEP;
 

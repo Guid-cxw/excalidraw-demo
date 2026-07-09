@@ -219,7 +219,7 @@ html.home-entry-document #root {
   border-radius: 4px;
   background: #ffffff;
   color: #1a1a1e;
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   line-height: 1;
   font-variant-numeric: tabular-nums;
@@ -227,7 +227,7 @@ html.home-entry-document #root {
 
 .home-entry-promo-banner__countdown-sep {
   color: var(--home-text);
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   line-height: 1;
 }
@@ -235,7 +235,7 @@ html.home-entry-document #root {
 .home-entry-promo-banner__message {
   margin: 0;
   min-width: 0;
-  font-size: 13px;
+  font-size: 15px;
   line-height: 1.45;
   color: var(--home-text);
   text-align: center;
@@ -252,7 +252,7 @@ html.home-entry-document #root {
   border: none;
   background: transparent;
   color: var(--home-text);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
@@ -321,19 +321,26 @@ html.home-entry-document #root {
   box-sizing: border-box;
   background: #ffffff;
   pointer-events: none;
+  overflow: visible;
 }
 
 .home-entry-header__end {
   display: flex;
   align-items: center;
+  gap: 12px;
   flex-shrink: 0;
   margin-left: auto;
   pointer-events: auto;
+  overflow: visible;
 }
 
 .home-entry-header__credits-badge {
   position: relative;
   z-index: 1;
+
+  &:has(.home-entry-user-center) {
+    z-index: 125;
+  }
 }
 
 .home-entry-header__brand {
@@ -372,9 +379,48 @@ html.home-entry-document #root {
   line-height: 1;
 }
 
+.home-entry-header__login-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 84px;
+  height: 40px;
+  padding: 0 22px;
+  border: 0;
+  border-radius: var(--home-radius-pill);
+  background: #1f66d8;
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 0 10px 22px rgba(31, 102, 216, 0.18);
+  transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+
+  &:hover,
+  &:focus-visible {
+    transform: translateY(-1px);
+    background: #175dca;
+    box-shadow: 0 12px 26px rgba(31, 102, 216, 0.24);
+  }
+
+  &:focus-visible {
+    outline: 2px solid rgba(31, 102, 216, 0.22);
+    outline-offset: 3px;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // 首页右上角登录推广卡片（未登录时展示，仅手动关闭）
 // ---------------------------------------------------------------------------
+
+.home-entry-login-promo-root {
+  pointer-events: none;
+}
+
+.home-entry-login-promo__backdrop {
+  display: none;
+}
 
 .home-entry-login-promo {
   --home-login-promo-accent: #ff7028;
@@ -1041,6 +1087,11 @@ html.home-entry-document #root {
 
 .home-entry-hero {
   @include da-skill-book-popover-styles;
+
+  .design-assistant__skill-book-popover--below {
+    height: auto;
+    max-height: min(calc(100dvh - 8rem), 26rem);
+  }
 }
 
 .home-entry-hero__header {
@@ -1115,11 +1166,20 @@ html.home-entry-document #root {
     padding: 20px 22px 16px;
     text-align: left;
 
-    /* skills 弹窗向上展开；子元素 z-index 无法逃出 composer 层叠上下文，须整体抬高 */
+    /* skills / 配置弹窗向下展开；子元素 z-index 无法逃出 composer 层叠上下文，须整体抬高 */
   }
 
-  .home-entry-hero__composer:has(.design-assistant__skill-popover) {
+  .home-entry-hero__composer:has(.design-assistant__skill-popover),
+  .home-entry-hero__composer:has(.design-assistant__skill-book-wrap--popover-open),
+  .home-entry-hero__composer:has(.home-entry-hero__model-trigger--open),
+  .home-entry-hero__composer:has(.composer-gen-config__tool--popover-open) {
     z-index: 125;
+
+    .composer-gen-config__tool-tip,
+    .home-entry-tooltip::after {
+      opacity: 0;
+      visibility: hidden;
+    }
   }
 }
 
@@ -1141,11 +1201,12 @@ html.home-entry-document #root {
 
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-start;
   gap: 16px;
   margin-top: 14px;
 
-  .home-entry-hero__generation-config {
+  .home-entry-hero__generation-config,
+  .design-assistant__skill-book-wrap {
     .composer-gen-config__tool {
       padding: 0;
       margin: 0;
@@ -1179,12 +1240,26 @@ html.home-entry-document #root {
   }
 }
 
-.home-entry-hero__toolbar-left {
+.home-entry-hero__toolbar-actions {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: nowrap;
+  min-width: 0;
+
+  &:not(:has(.home-entry-hero__generation-config)) {
+    justify-content: flex-end;
+  }
+}
+
+.home-entry-hero__toolbar-mode-model {
   display: flex;
   align-items: center;
-  gap: 16px;
-  flex-wrap: wrap;
-  min-width: 0;
+  gap: 12px;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
 }
 
 .home-entry-hero__mode-tabs {
@@ -1220,20 +1295,21 @@ html.home-entry-document #root {
 
 .home-entry-hero__model-picker-wrap {
   position: relative;
-  flex-shrink: 0;
+  flex: 0 0 auto;
   max-width: 230px;
 }
 
 .home-entry-hero__generation-config {
   flex-shrink: 0;
   gap: 12px;
+  min-width: 0;
 }
 
 .home-entry-hero__model-trigger {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  width: 100%;
+  width: auto;
   max-width: 230px;
   height: 40px;
   padding: 0 8px 0 10px;
@@ -1734,7 +1810,7 @@ html.home-entry-document #root {
 
 .home-entry-projects:not(.home-entry-projects--page) {
   align-items: flex-start;
-  overflow: hidden;
+  min-width: 0;
 
   .home-entry-projects__card,
   .home-entry-projects__card--new {
@@ -1821,16 +1897,20 @@ html.home-entry-document #root {
   display: flex;
   flex: 1 1 auto;
   align-items: flex-start;
+  flex-wrap: nowrap;
   gap: clamp(10px, 1vw, 14px);
   min-width: 0;
   overflow-x: auto;
   overflow-y: hidden;
   -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
 }
 
 .home-entry-projects:not(.home-entry-projects--page)
   .home-entry-projects__scroll {
-  overflow-x: hidden;
+  /* 保留卡片 flex 缩放；宽度不足时横向滚动 */
+  touch-action: pan-x pan-y;
 }
 
 .home-entry-projects__card--new {
@@ -2315,7 +2395,12 @@ html.home-entry-document #root {
   overflow: hidden;
   border-radius: 10px;
   border: 1px solid #e8e8ed;
-  --credits-detail-cols: minmax(0, 1.2fr) 120px minmax(210px, 0.85fr) 108px;
+  --credits-detail-cols:
+    minmax(0, 1.15fr)
+    120px
+    minmax(190px, 0.8fr)
+    92px
+    108px;
   --credits-detail-pad-x: 28px;
   --credits-detail-col-gap: 24px;
 }
@@ -2371,6 +2456,27 @@ html.home-entry-document #root {
 
 .home-entry-credits-detail-dialog__cell--date {
   white-space: nowrap;
+}
+
+.home-entry-credits-detail-dialog__cell--result {
+  white-space: nowrap;
+}
+
+.home-entry-credits-detail-dialog__result-text {
+  font-size: 14px;
+  font-weight: 500;
+
+  &--success {
+    color: #1f7a3d;
+  }
+
+  &--failed {
+    color: #c5352b;
+  }
+
+  &--unknown {
+    color: #6e6e73;
+  }
 }
 
 .home-entry-credits-detail-dialog__delta-inner {
@@ -3616,7 +3722,8 @@ html.home-entry-document #root {
 
   .design-assistant__user-bubble__inner
     .design-assistant__inline-image-chip__name,
-  .design-assistant__user-bubble__inner .design-assistant__inline-md-chip__name {
+  .design-assistant__user-bubble__inner
+    .design-assistant__inline-md-chip__name {
     height: auto;
     align-self: auto;
     line-height: 1.2;
@@ -3627,7 +3734,7 @@ html.home-entry-document #root {
     display: inline-flex;
     align-items: center;
     justify-content: flex-start;
-    width: 114px;
+    max-width: 114px;
     height: 24px;
     margin: 0 0.125rem;
     padding-left: 0.25rem;
@@ -4049,19 +4156,167 @@ html.home-entry-document #root {
     font-size: 17px;
   }
 
+  .home-entry .home-entry-hero__composer-wrap .home-entry-hero__composer {
+    padding: 16px 14px 12px;
+  }
+
+  .home-entry .home-entry-hero__toolbar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    margin-top: 12px;
+  }
+
+  .home-entry .home-entry-hero__toolbar-mode-model {
+    gap: 8px;
+    flex: 0 0 auto;
+    width: 100%;
+  }
+
+  .home-entry .home-entry-hero__toolbar-actions {
+    gap: 8px;
+    flex-wrap: nowrap;
+    width: 100%;
+  }
+
+  .home-entry .home-entry-hero__generation-config {
+    flex: 0 1 auto;
+    gap: 8px;
+  }
+
+  .home-entry .home-entry-hero__toolbar-right {
+    flex: 0 0 auto;
+    margin-left: auto;
+    gap: 4px;
+  }
+
+  .home-entry-hero__mode-tabs {
+    padding: 3px;
+  }
+
+  .home-entry-hero__mode-tab {
+    padding: 6px 12px;
+    font-size: 12px;
+  }
+
+  .home-entry-hero__model-picker-wrap {
+    flex: 0 0 auto;
+    max-width: 168px;
+  }
+
+  .home-entry-hero__model-trigger {
+    width: auto;
+    max-width: 168px;
+    height: 36px;
+    gap: 6px;
+    padding: 0 8px;
+  }
+
+  .home-entry-hero__model-trigger-icon {
+    width: 24px;
+    height: 24px;
+  }
+
+  .home-entry-hero__model-trigger-label {
+    font-size: 13px;
+  }
+
+  .home-entry-login-promo-root {
+    position: fixed;
+    inset: 0;
+    z-index: 120;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    padding: max(16px, env(safe-area-inset-top, 0px))
+      max(16px, env(safe-area-inset-right, 0px))
+      max(16px, env(safe-area-inset-bottom, 0px))
+      max(16px, env(safe-area-inset-left, 0px));
+    pointer-events: auto;
+  }
+
+  .home-entry-login-promo__backdrop {
+    display: block;
+    position: absolute;
+    inset: 0;
+    border: none;
+    padding: 0;
+    background: rgba(0, 0, 0, 0.45);
+    cursor: pointer;
+  }
+
   .home-entry-login-promo {
-    right: 12px;
-    width: min(320px, calc(100vw - 24px));
+    position: relative;
+    top: auto;
+    right: auto;
+    z-index: 1;
+    flex: 0 1 auto;
+    width: min(100%, 360px);
+    max-height: min(560px, calc(100dvh - 32px));
+    margin: 0;
+    padding-bottom: 16px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    border-radius: 20px;
+    box-shadow: 0 20px 48px rgba(0, 0, 0, 0.18),
+      0 8px 24px rgba(255, 92, 0, 0.12);
+  }
+
+  .home-entry-login-promo__header {
+    min-height: 88px;
+    padding: 18px 14px 14px;
+    gap: 6px;
+  }
+
+  .home-entry-login-promo__close {
+    top: 8px;
+    right: 8px;
+    width: 30px;
+    height: 30px;
+
+    svg {
+      width: 12px;
+      height: 12px;
+    }
   }
 
   .home-entry-login-promo__title {
-    font-size: 18px;
+    font-size: 17px;
+    line-height: 1.35;
+  }
+
+  .home-entry-login-promo__subtitle {
+    margin-top: 4px;
+    font-size: 12px;
+  }
+
+  .home-entry-login-promo__bonus {
+    width: 76px;
+    height: 58px;
+  }
+
+  .home-entry-login-promo__bonus-value {
+    font-size: 38px;
   }
 
   .home-entry-login-promo__benefits {
-    padding-left: 18px;
-    padding-right: 16px;
-    font-size: 12px;
+    padding: 14px 18px 12px;
+    font-size: 13px;
+    line-height: 1.55;
+
+    li + li {
+      margin-top: 6px;
+    }
+  }
+
+  .home-entry-login-promo__cta {
+    width: calc(100% - 28px);
+    height: 48px;
+    margin-inline: 14px;
+    font-size: 16px;
+    line-height: 48px;
   }
 
   .home-entry-promo-banner {
@@ -4075,17 +4330,17 @@ html.home-entry-document #root {
   }
 
   .home-entry-promo-banner__message {
-    font-size: 12px;
+    font-size: 15px;
   }
 
   .home-entry-promo-banner__digit {
     min-width: 16px;
     height: 20px;
-    font-size: 12px;
+    font-size: 15px;
   }
 
   .home-entry-promo-banner__countdown-sep {
-    font-size: 12px;
+    font-size: 15px;
   }
 
   .home-entry__content {
@@ -4134,10 +4389,94 @@ html.home-entry-document #root {
     transform: translateX(-50%) translateY(2px);
   }
 
-  .home-entry-user-center {
+  /* 底部侧栏个人中心：向上展开 */
+  .home-entry-sidebar
+    .home-entry-user-center:not(.home-entry-user-center--below) {
     left: 50%;
+    right: auto;
     top: auto;
     bottom: calc(100% + 14px);
     transform: translateX(-50%);
+  }
+
+  /* 顶部积分徽章个人中心：向下、右对齐徽章（避免居中后右侧超出视口） */
+  .home-entry-header__credits-badge .home-entry-user-center--below {
+    left: auto;
+    right: 0;
+    top: calc(100% + 10px);
+    bottom: auto;
+    transform: none;
+    width: min(280px, calc(100vw - 32px));
+    max-height: calc(
+      100dvh - var(--home-header-height) - var(--home-promo-banner-height, 0px) -
+        24px
+    );
+    overflow-x: hidden;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  /* 项目列表：H5 双列网格，提高屏效 */
+  .home-entry-section--items {
+    .home-entry-section__header {
+      margin-bottom: 20px;
+    }
+
+    .home-entry-section__title {
+      font-size: 20px;
+    }
+  }
+
+  .home-entry-projects.home-entry-projects--page {
+    --home-project-thumb-height: 96px;
+    --home-project-meta-height: 56px;
+    --home-project-card-height: calc(
+      var(--home-project-thumb-height) + var(--home-project-meta-height)
+    );
+
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .home-entry-projects--page .home-entry-projects__card,
+  .home-entry-projects--page .home-entry-projects__card--new {
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    min-height: var(--home-project-card-height);
+    height: auto;
+  }
+
+  .home-entry-projects--page
+    .home-entry-projects__card.home-entry-projects__card--new {
+    height: var(--home-project-card-height);
+    min-height: var(--home-project-card-height);
+    font-size: 13px;
+  }
+
+  .home-entry-projects--page
+    .home-entry-projects__card.home-entry-projects__card--new
+    .home-entry-projects__plus {
+    font-size: 24px;
+    margin-bottom: 6px;
+  }
+
+  .home-entry-projects--page .home-entry-projects__meta {
+    padding: 8px 10px 10px;
+  }
+
+  .home-entry-projects--page .home-entry-projects__name {
+    font-size: 13px;
+    line-height: 1.3;
+  }
+
+  .home-entry-projects--page .home-entry-projects__date {
+    font-size: 11px;
+  }
+
+  .home-entry-projects--page .home-entry-projects__more {
+    width: 24px;
+    height: 24px;
+    border-radius: 6px;
   }
 }

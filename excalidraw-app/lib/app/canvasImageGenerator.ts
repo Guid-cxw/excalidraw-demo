@@ -22,6 +22,9 @@ import {
   v1JsonRequestHeaders,
   type ChatPanelGenerationOptions,
   type ChatStreamNewApiResponse,
+  type ChatStreamNewUserQuoteMdItem,
+  type ChatStreamWbfhApiResponse,
+  type ChatStreamWbfhRequestBody,
 } from "../../api/v1";
 import { API_V1 } from "../../api/v1Endpoints";
 
@@ -53,7 +56,7 @@ import {
   type ModelPreferenceTab,
 } from "./hbTemplateDictionaries";
 import { resolveHbProjectIdForApi } from "./projects";
-import { updateAppV1UserBalanceFromApiDecreaseOnly } from "./appUser";
+import { updateAppV1UserBalanceFromApi } from "./appUser";
 import { showAppToast } from "./appToast";
 import {
   DESIGN_ASSISTANT_IMAGE_MARK,
@@ -167,10 +170,7 @@ export function buildCanvasGeneratorComposerDraftPayload(
     model: options.model,
     time: options.time,
     size: activeGenerationSize(options),
-    resolution: resolveCanvasGeneratorPlaceholderResolution(
-      options.type,
-      options,
-    ),
+    resolution: options.resolution?.trim() || undefined,
   };
 }
 
@@ -816,6 +816,7 @@ export async function sendCanvasImageGenerator(params: {
     video: string[];
     user_upload_file_ids: string[];
     file_id_names: { file_id: string; file_name: string }[];
+    user_quote_md?: ChatStreamNewUserQuoteMdItem[];
   };
 }): Promise<boolean> {
   const { api, elementId, question, generationOptions, composerRefs } = params;
@@ -864,6 +865,8 @@ export async function sendCanvasImageGenerator(params: {
     }
   };
 
+  let wbfhDataForWritingLog: ChatStreamWbfhApiResponse["data"] | undefined;
+
   const refs = composerRefs ?? {
     image: generationOptions.image,
     video: [],
@@ -872,6 +875,7 @@ export async function sendCanvasImageGenerator(params: {
       file_id: generationOptions.user_upload_file_ids[index] ?? "",
       file_name: "",
     })),
+    user_quote_md: [],
   };
 
   const body = buildChatStreamNewRequestBody(generationOptions, {
@@ -881,32 +885,85 @@ export async function sendCanvasImageGenerator(params: {
     skillsConfigId: "",
     video: refs.video,
     file_id_names: refs.file_id_names,
+    user_quote_md: refs.user_quote_md,
     image: refs.image,
     user_upload_file_ids: refs.user_upload_file_ids,
   });
 
   setCanvasConversationGenerating(true);
   try {
-    const response = await v1Fetch(API_V1.CHAT_STREAM_NEW, {
-      method: "POST",
-      headers: v1JsonRequestHeaders(),
-      body: JSON.stringify(body),
-    });
-    const json = (await response.json()) as ChatStreamNewApiResponse;
+    const [wbfhResult, newStreamResult] = await Promise.all([
+      (async () => {
+        try {
+          const wbfhBody: ChatStreamWbfhRequestBody = {
+            question: trimmedQuestion,
+            hbProjectId: resolveHbProjectIdForApi(),
+          };
+          const response = await v1Fetch(API_V1.CHAT_STREAM_WBFH, {
+            method: "POST",
+            headers: v1JsonRequestHeaders(),
+            body: JSON.stringify(wbfhBody),
+          });
+          const json = (await response.json()) as ChatStreamWbfhApiResponse;
+          if (!response.ok || json.success !== true || !json.data) {
+            return { ok: false as const };
+          }
+          return { ok: true as const, data: json.data };
+        } catch (error) {
+          if (isV1UnauthorizedRedirectError(error)) {
+            throw error;
+          }
+          return { ok: false as const };
+        }
+      })(),
+      (async () => {
+        let response: Response | undefined;
+        try {
+          response = await v1Fetch(API_V1.CHAT_STREAM_NEW, {
+            method: "POST",
+            headers: v1JsonRequestHeaders(),
+            body: JSON.stringify(body),
+          });
+          const json = (await response.json()) as ChatStreamNewApiResponse;
 
-    if (!response.ok || json.success !== true || !json.data?.url) {
+          if (!response.ok || json.success !== true || !json.data?.url) {
+            return {
+              ok: false as const,
+              message: resolveGenerationStreamNewFailureMessage({
+                httpStatus: response.status,
+                apiMessage: json.message,
+              }),
+            };
+          }
+
+          return { ok: true as const, data: json.data };
+        } catch (error) {
+          if (isV1UnauthorizedRedirectError(error)) {
+            throw error;
+          }
+          return {
+            ok: false as const,
+            message: resolveGenerationStreamNewFailureMessage({
+              httpStatus: response?.status,
+              error,
+            }),
+          };
+        }
+      })(),
+    ]);
+
+    if (!newStreamResult.ok) {
       restoreOnFailure();
-      showAppToast(
-        resolveGenerationStreamNewFailureMessage({
-          httpStatus: response.status,
-          apiMessage: json.message,
-        }),
-        "error",
-      );
+      showAppToast(newStreamResult.message, "error");
       return false;
     }
 
-    updateAppV1UserBalanceFromApiDecreaseOnly({
+    if (wbfhResult.ok) {
+      wbfhDataForWritingLog = wbfhResult.data;
+    }
+
+    const json = { data: newStreamResult.data };
+    updateAppV1UserBalanceFromApi({
       balance: json.data.balance,
       balance_points: json.data.balance_points,
     });
@@ -950,6 +1007,21 @@ export async function sendCanvasImageGenerator(params: {
           croppingElementId: null,
         },
         captureUpdate: CaptureUpdateAction.NEVER,
+      });
+    }
+
+    const mouseLogId = json.data.mouseLogId?.trim();
+    if (mouseLogId && wbfhDataForWritingLog) {
+      void v1Fetch(API_V1.CHAT_MOUSE_LOG_WRITING, {
+        method: "POST",
+        headers: v1JsonRequestHeaders(),
+        body: JSON.stringify({
+          mouseLogId,
+          writing: JSON.stringify(wbfhDataForWritingLog),
+        }),
+      }).catch((error) => {
+        if (isV1UnauthorizedRedirectError(error)) {
+        }
       });
     }
 

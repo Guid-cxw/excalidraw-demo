@@ -7,8 +7,9 @@ import {
   CREDITS_DETAIL_EMPTY_MESSAGE,
   CREDITS_DETAIL_FILTER_OPTIONS,
   formatCreditsDetailDelta,
+  getCreditsDetailChangeKindLabel,
   getCreditsDetailFilterLabel,
-  getCreditsDetailStatusLabel,
+  getCreditsDetailResultStatusLabel,
   HOME_CREDITS_DETAIL_DIALOG_OPEN_EVENT,
   shouldShowCreditsDetailEndFooter,
 } from "../../../lib";
@@ -53,10 +54,20 @@ const HomeCreditsDetailRow: React.FC<{
       {record.detail}
     </span>
     <span className="home-entry-credits-detail-dialog__cell home-entry-credits-detail-dialog__cell--status">
-      {getCreditsDetailStatusLabel(record.status)}
+      {getCreditsDetailChangeKindLabel(record.changeKind)}
     </span>
     <span className="home-entry-credits-detail-dialog__cell home-entry-credits-detail-dialog__cell--date">
       {record.occurredAt}
+    </span>
+    <span className="home-entry-credits-detail-dialog__cell home-entry-credits-detail-dialog__cell--result">
+      <span
+        className={clsx(
+          "home-entry-credits-detail-dialog__result-text",
+          `home-entry-credits-detail-dialog__result-text--${record.resultStatus}`,
+        )}
+      >
+        {getCreditsDetailResultStatusLabel(record.resultStatus)}
+      </span>
     </span>
     <span className="home-entry-credits-detail-dialog__cell home-entry-credits-detail-dialog__cell--delta">
       <span className="home-entry-credits-detail-dialog__delta-inner">
@@ -230,6 +241,9 @@ export const HomeCreditsDetailDialog: React.FC = () => {
             </div>
             <span className="home-entry-credits-detail-dialog__th home-entry-credits-detail-dialog__th--date">
               日期
+            </span>
+            <span className="home-entry-credits-detail-dialog__th home-entry-credits-detail-dialog__th--result">
+              状态
             </span>
             <span className="home-entry-credits-detail-dialog__th home-entry-credits-detail-dialog__th--delta">
               <span className="home-entry-credits-detail-dialog__delta-inner">

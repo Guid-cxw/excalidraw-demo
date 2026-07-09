@@ -32,7 +32,9 @@ import {
   canvasMdEditElementIdAtom,
   CANVAS_MD_WRAP_MIN_WIDTH,
   computeCanvasMdTypographyVars,
+  ensureCanvasMdShotSplitCleanupSubscription,
   ensureCanvasMdLockedSceneDimensions,
+  readCanvasMdShotSplitChildData,
   syncCanvasMdLockedSceneDimensionsFromElement,
   fitCanvasMdElementToContentSize,
   markdownToHtml,
@@ -60,6 +62,11 @@ type MdSizeChromeLayout = {
   width: number;
 };
 
+type ShotSplitLineLayout = {
+  id: string;
+  path: string;
+};
+
 const computeMdSizeChromeLayout = (
   api: ExcalidrawImperativeAPI,
   element: NonDeleted<ExcalidrawEmbeddableElement>,
@@ -79,6 +86,48 @@ const computeMdSizeChromeLayout = (
     top: tl.y - LABEL_GAP_ABOVE_MD_PX,
     width: Math.max(1, tr.x - tl.x),
   };
+};
+
+const computeShotSplitLineLayouts = (
+  api: ExcalidrawImperativeAPI,
+  element: NonDeleted<ExcalidrawEmbeddableElement>,
+): ShotSplitLineLayout[] => {
+  if (api.isDestroyed) {
+    return [];
+  }
+
+  const appState = api.getAppState();
+  const childElements = api.getSceneElements().filter((item) => {
+    if (item.isDeleted || item.id === element.id) {
+      return false;
+    }
+    const childData = readCanvasMdShotSplitChildData(item);
+    return childData?.rootElementId === element.id;
+  });
+
+  return childElements.map((child) => {
+    const start = sceneCoordsToViewportCoords(
+      {
+        sceneX: element.x + element.width,
+        sceneY: element.y + element.height / 2,
+      },
+      appState,
+    );
+    const end = sceneCoordsToViewportCoords(
+      {
+        sceneX: child.x,
+        sceneY: child.y + child.height / 2,
+      },
+      appState,
+    );
+    const dx = Math.max(80, Math.abs(end.x - start.x));
+    const controlOffset = Math.min(Math.max(dx * 0.35, 60), 240);
+
+    return {
+      id: child.id,
+      path: `M ${start.x} ${start.y} C ${start.x + controlOffset} ${start.y}, ${end.x - controlOffset} ${end.y}, ${end.x} ${end.y}`,
+    };
+  });
 };
 
 /** 将 DOM 内容尺寸换算为场景坐标，使 embeddable 外框贴合 MD 内容 */
@@ -130,6 +179,13 @@ const isPointerOverHost = (
     clientY <= rect.bottom
   );
 };
+
+const isWheelBlockedByDesignAssistant = (
+  clientX: number,
+  clientY: number,
+): boolean =>
+  document.elementFromPoint(clientX, clientY)?.closest(".design-assistant") !==
+  null;
 
 const tryScrollHost = (host: HTMLElement, event: WheelEvent): boolean => {
   if (event.metaKey || event.ctrlKey) {
@@ -720,6 +776,7 @@ const CanvasMdBlockView: React.FC<{
   const [draft, setDraft] = useState(markdown);
   const isEmpty = !markdown.trim();
   const lockSceneSize = readCanvasMdLockSceneSize(element);
+  const shotSplitLineLayouts = computeShotSplitLineLayouts(api, element);
   const containerRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const wasEditingRef = useRef(false);
@@ -752,6 +809,10 @@ const CanvasMdBlockView: React.FC<{
     () => (editing ? textareaRef.current : containerRef.current),
     [editing],
   );
+
+  useEffect(() => {
+    ensureCanvasMdShotSplitCleanupSubscription(api);
+  }, [api]);
 
   const syncScrollbarsLayoutImmediate = useCallback(() => {
     const layout = computeMdScrollbarsLayout(getScrollHost());
@@ -1014,7 +1075,14 @@ const CanvasMdBlockView: React.FC<{
   useEffect(() => {
     const onWheelCapture = (event: WheelEvent) => {
       const host = editing ? textareaRef.current : containerRef.current;
-      if (!host || !isPointerOverHost(host, event.clientX, event.clientY)) {
+      if (
+        !host ||
+        !isPointerOverHost(host, event.clientX, event.clientY) ||
+        isWheelBlockedByDesignAssistant(
+          event.clientX,
+          event.clientY,
+        )
+      ) {
         return;
       }
 
@@ -1303,13 +1371,39 @@ const CanvasMdBlockView: React.FC<{
     sizeChromeLayout &&
     createPortal(
       <div
-        className="canvas-md-block-host__size-row canvas-md-block-host__size-row--portal"
+        className="canvas-md-block-host__chrome-stack canvas-md-block-host__chrome-stack--portal"
         style={{
           left: sizeChromeLayout.left,
           top: sizeChromeLayout.top,
           width: sizeChromeLayout.width,
         }}
       >
+        {/* 临时注释工具栏，发版后回归
+        <div
+          className="canvas-md-toolbar-wrap"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <div
+            className="canvas-md-toolbar"
+            role="toolbar"
+            aria-label="MD 工具栏"
+          >
+            <button
+              type="button"
+              className="canvas-md-toolbar__item"
+              aria-label="镜头拆分"
+              title={isShotSplitBusy ? "镜头拆分生成中" : "镜头拆分"}
+              aria-disabled={isShotSplitBusy}
+              disabled={isShotSplitBusy}
+              data-testid="canvas-md-shot-split"
+              onClick={handleShotSplitClick}
+            >
+              <CanvasMdShotSplitIcon className="canvas-md-toolbar__icon" />
+              <span className="canvas-md-toolbar__label">镜头拆分</span>
+            </button>
+          </div>
+        </div>
+        */}
         <CanvasElementMetaRow
           icon={<CanvasMdLabelGlyphIcon />}
           displayTitle={displayTitle}
@@ -1325,11 +1419,32 @@ const CanvasMdBlockView: React.FC<{
           onBeginTitleEdit={beginTitleEdit}
           skipBlurCommitRef={skipTitleBlurCommitRef}
           titleAriaLabel="文档名称"
+          className="canvas-md-meta-row"
           themeDark={themeDark}
         />
       </div>,
       document.body,
     );
+
+  const shotSplitLinesPortal =
+    shotSplitLineLayouts.length > 0
+      ? createPortal(
+          <svg
+            className="canvas-md-shot-split-lines"
+            aria-hidden
+            preserveAspectRatio="none"
+          >
+            {shotSplitLineLayouts.map((line) => (
+              <path
+                key={line.id}
+                className="canvas-md-shot-split-lines__path"
+                d={line.path}
+              />
+            ))}
+          </svg>,
+          document.body,
+        )
+      : null;
 
   if (editing) {
     return (
@@ -1349,6 +1464,7 @@ const CanvasMdBlockView: React.FC<{
           },
         )}
         {sizeChromePortal}
+        {shotSplitLinesPortal}
         {scrollbarPortals}
       </>
     );
@@ -1370,6 +1486,7 @@ const CanvasMdBlockView: React.FC<{
           },
         )}
         {sizeChromePortal}
+        {shotSplitLinesPortal}
         {scrollbarPortals}
       </>
     );
@@ -1389,6 +1506,7 @@ const CanvasMdBlockView: React.FC<{
         },
       )}
       {sizeChromePortal}
+      {shotSplitLinesPortal}
       {scrollbarPortals}
     </>
   );

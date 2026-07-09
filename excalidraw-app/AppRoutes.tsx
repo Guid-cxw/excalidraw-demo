@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from "react";
+import { Suspense, lazy } from "react";
 import {
   BrowserRouter,
   Navigate,
@@ -20,6 +20,29 @@ const routerFutureFlags = {
   v7_relativeSplatPath: true,
 } as const;
 
+const routerBasename = (() => {
+  const baseUrl = import.meta.env.BASE_URL?.trim();
+
+  if (!baseUrl || baseUrl === "/" || baseUrl === "." || baseUrl === "./") {
+    return undefined;
+  }
+
+  let pathname = baseUrl;
+
+  try {
+    pathname = new URL(baseUrl).pathname;
+  } catch {
+    // BASE_URL is normally a pathname. Absolute URLs are handled above.
+  }
+
+  const normalizedPathname = pathname.startsWith("/")
+    ? pathname
+    : `/${pathname}`;
+  const basename = normalizedPathname.replace(/\/+$/, "");
+
+  return basename || undefined;
+})();
+
 const canvasLazy = (
   <Suspense
     fallback={
@@ -32,12 +55,13 @@ const canvasLazy = (
   </Suspense>
 );
 
-const opensCanvasFromLocation = (search: string, hash: string) =>
-  new URLSearchParams(search).has("project") ||
-  new URLSearchParams(search).has("id") ||
-  /^#(?:room|json|url)=/.test(hash);
+const opensCanvasFromLocation = (search: string, hash: string) => {
+  const searchParams = new URLSearchParams(search);
 
-/** `/qh/` 根路径：兼容旧链，带画布参数时重定向到 `/canvas` */
+  return searchParams.has("project") || /^#(?:room|json|url)=/.test(hash);
+};
+
+/** 根路径：带画布参数时重定向到 `/canvas`，否则进入首页。 */
 const RootRedirectRoute = () => {
   const { search, hash } = useLocation();
 
@@ -50,7 +74,7 @@ const RootRedirectRoute = () => {
 export const AppRoutes = () => {
   return (
     <Provider store={appJotaiStore}>
-      <BrowserRouter basename="/qh" future={routerFutureFlags}>
+      <BrowserRouter basename={routerBasename} future={routerFutureFlags}>
         <Routes>
           <Route path="/home" element={<HomeEntryPage />} />
           <Route path="/items" element={<HomeItemsPage />} />

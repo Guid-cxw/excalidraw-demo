@@ -66,6 +66,17 @@ export type DesignAssistantCanvasVideoPreviewState = {
   };
 };
 
+const safelyExitFullscreen = () => {
+  if (!document.fullscreenElement) {
+    return;
+  }
+  try {
+    void document.exitFullscreen().catch(() => {});
+  } catch {
+    // Ignore browsers throwing when the document is no longer active.
+  }
+};
+
 export const DesignAssistantCanvasVideoPreviewModal: FC<{
   preview: DesignAssistantCanvasVideoPreviewState;
   onClose: () => void;
@@ -379,7 +390,7 @@ export const DesignAssistantCanvasVideoPreviewModal: FC<{
       return;
     }
     if (document.fullscreenElement) {
-      void document.exitFullscreen();
+      safelyExitFullscreen();
       return;
     }
     const request =
@@ -424,7 +435,7 @@ export const DesignAssistantCanvasVideoPreviewModal: FC<{
 
   const handleClose = useCallback(() => {
     if (document.fullscreenElement === stageRef.current) {
-      void document.exitFullscreen();
+      safelyExitFullscreen();
     }
     const video = getActiveCanvasEmbedVideoElement(preview.elementId);
     if (video) {
@@ -489,7 +500,7 @@ export const DesignAssistantCanvasVideoPreviewModal: FC<{
         e.preventDefault();
         e.stopPropagation();
         if (document.fullscreenElement) {
-          void document.exitFullscreen();
+          safelyExitFullscreen();
           return;
         }
         handleCloseRef.current();
@@ -511,7 +522,7 @@ export const DesignAssistantCanvasVideoPreviewModal: FC<{
   useEffect(() => {
     return () => {
       if (document.fullscreenElement === stageRef.current) {
-        void document.exitFullscreen();
+        safelyExitFullscreen();
       }
     };
   }, []);

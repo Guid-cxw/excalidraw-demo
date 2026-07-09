@@ -1,5 +1,5 @@
 import clsx from "clsx";
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 
 import {
   HomeEyeIcon,
@@ -37,97 +37,127 @@ import type { HbConfigListItem } from "../../../api/v1";
 type InspirationCardProps = {
   item: HbConfigListItem;
   onOpen: (item: HbConfigListItem) => void;
+  onMediaMeasure: (itemId: string, ratio: number) => void;
 };
 
-const InspirationCard = React.memo<InspirationCardProps>(({ item, onOpen }) => {
-  const isVideo = item.image_video_type === 1;
-  const mediaSrc = item.fmtx ?? "";
-  const isFavorited = item.is_favorited ?? false;
-  const { toggleFavorite, favoritePending } = useHomeInspirationFavoriteToggle(
-    item.id,
-    isFavorited,
-  );
+const DEFAULT_INSPIRATION_MEDIA_HEIGHT_RATIO = 1.28;
+const INSPIRATION_CARD_CHROME_HEIGHT_RATIO = 0.18;
 
-  const handleClick = () => {
-    onOpen(item);
-  };
+const InspirationCard = React.memo<InspirationCardProps>(
+  ({ item, onOpen, onMediaMeasure }) => {
+    const isVideo = item.image_video_type === 1;
+    const mediaSrc = item.fmtx ?? "";
+    const isFavorited = item.is_favorited ?? false;
+    const { toggleFavorite, favoritePending } =
+      useHomeInspirationFavoriteToggle(item.id, isFavorited);
 
-  const handleFavoriteClick = (event: React.MouseEvent<HTMLButtonElement>) => {
-    event.stopPropagation();
-    void toggleFavorite();
-  };
+    const handleClick = () => {
+      onOpen(item);
+    };
 
-  const handleMediaMouseEnter = (event: React.MouseEvent<HTMLButtonElement>) => {
-    if (!isVideo) {
-      return;
-    }
-    const video = event.currentTarget.querySelector("video");
-    void video?.play();
-  };
+    const handleFavoriteClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+      event.stopPropagation();
+      void toggleFavorite();
+    };
 
-  const handleMediaMouseLeave = (event: React.MouseEvent<HTMLButtonElement>) => {
-    if (!isVideo) {
-      return;
-    }
-    const video = event.currentTarget.querySelector("video");
-    if (!video) {
-      return;
-    }
-    video.pause();
-    video.currentTime = 0;
-  };
+    const handleMediaMouseEnter = (
+      event: React.MouseEvent<HTMLButtonElement>,
+    ) => {
+      if (!isVideo) {
+        return;
+      }
+      const video = event.currentTarget.querySelector("video");
+      void video?.play();
+    };
 
-  return (
-    <article className="home-entry-inspiration__card">
-      <button
-        type="button"
-        className="home-entry-inspiration__media"
-        aria-label={item.mbmc?.trim() || "查看灵感详情"}
-        onClick={handleClick}
-        onMouseEnter={handleMediaMouseEnter}
-        onMouseLeave={handleMediaMouseLeave}
-      >
-        {isVideo ? (
-          <video
-            src={mediaSrc}
-            muted
-            playsInline
-            loop
-            preload="metadata"
-            aria-label={item.mbmc ?? ""}
-          />
-        ) : (
-          <img src={mediaSrc} alt={item.mbmc ?? ""} loading="lazy" />
-        )}
-        {isVideo ? <HomeInspirationVideoBadgeIcon /> : null}
-        <span className="home-entry-inspiration__media-caption">
-          {item.mbmc ?? ""}
-        </span>
-      </button>
-      <footer className="home-entry-inspiration__footer">
-        <span className="home-entry-inspiration__stat" title="浏览量">
-          <HomeEyeIcon size={14} />
-          {formatCompactCount(item.click_count ?? 0)}
-        </span>
+    const handleMediaMouseLeave = (
+      event: React.MouseEvent<HTMLButtonElement>,
+    ) => {
+      if (!isVideo) {
+        return;
+      }
+      const video = event.currentTarget.querySelector("video");
+      if (!video) {
+        return;
+      }
+      video.pause();
+      video.currentTime = 0;
+    };
+
+    const handleImageLoad = (event: React.SyntheticEvent<HTMLImageElement>) => {
+      const { naturalWidth, naturalHeight } = event.currentTarget;
+      if (naturalWidth > 0 && naturalHeight > 0) {
+        onMediaMeasure(item.id, naturalHeight / naturalWidth);
+      }
+    };
+
+    const handleVideoMetadataLoad = (
+      event: React.SyntheticEvent<HTMLVideoElement>,
+    ) => {
+      const { videoWidth, videoHeight } = event.currentTarget;
+      if (videoWidth > 0 && videoHeight > 0) {
+        onMediaMeasure(item.id, videoHeight / videoWidth);
+      }
+    };
+
+    return (
+      <article className="home-entry-inspiration__card">
         <button
           type="button"
-          className={clsx(
-            "home-entry-inspiration__stat",
-            "home-entry-inspiration__stat--like",
-            isFavorited && "home-entry-inspiration__stat--like-active",
-          )}
-          title={isFavorited ? "取消收藏" : "收藏"}
-          aria-label={isFavorited ? "取消收藏" : "收藏"}
-          aria-pressed={isFavorited}
-          disabled={favoritePending}
-          onClick={handleFavoriteClick}
+          className="home-entry-inspiration__media"
+          aria-label={item.mbmc?.trim() || "查看灵感详情"}
+          onClick={handleClick}
+          onMouseEnter={handleMediaMouseEnter}
+          onMouseLeave={handleMediaMouseLeave}
         >
-          <HomeHeartIcon size={14} filled={isFavorited} />
+          {isVideo ? (
+            <video
+              src={mediaSrc}
+              muted
+              playsInline
+              loop
+              preload="metadata"
+              aria-label={item.mbmc ?? ""}
+              onLoadedMetadata={handleVideoMetadataLoad}
+            />
+          ) : (
+            <img
+              src={mediaSrc}
+              alt={item.mbmc ?? ""}
+              loading="lazy"
+              onLoad={handleImageLoad}
+            />
+          )}
+          {isVideo ? <HomeInspirationVideoBadgeIcon /> : null}
+          <span className="home-entry-inspiration__media-caption">
+            {item.mbmc ?? ""}
+          </span>
         </button>
-      </footer>
-    </article>
-  );
-});
+        <footer className="home-entry-inspiration__footer">
+          <span className="home-entry-inspiration__stat" title="浏览量">
+            <HomeEyeIcon size={14} />
+            {formatCompactCount(item.click_count ?? 0)}
+          </span>
+          <button
+            type="button"
+            className={clsx(
+              "home-entry-inspiration__stat",
+              "home-entry-inspiration__stat--like",
+              isFavorited && "home-entry-inspiration__stat--like-active",
+            )}
+            title={isFavorited ? "取消收藏" : "收藏"}
+            aria-label={isFavorited ? "取消收藏" : "收藏"}
+            aria-pressed={isFavorited}
+            disabled={favoritePending}
+            onClick={handleFavoriteClick}
+          >
+            <HomeHeartIcon size={14} filled={isFavorited} />
+          </button>
+        </footer>
+      </article>
+    );
+  },
+);
 
 InspirationCard.displayName = "InspirationCard";
 
@@ -155,6 +185,9 @@ export const HomeInspirationGallery: React.FC = () => {
   const loading = useAtomValue(inspirationItemsLoadingAtom);
   const categoryLoading = useAtomValue(inspirationItemsCategoryLoadingAtom);
   const error = useAtomValue(inspirationItemsErrorAtom);
+  const [mediaHeightRatios, setMediaHeightRatios] = useState<
+    Record<string, number>
+  >({});
 
   const tabsSentinelRef = useRef<HTMLDivElement>(null);
   const tabsStickyRef = useRef<HTMLDivElement>(null);
@@ -187,7 +220,52 @@ export const HomeInspirationGallery: React.FC = () => {
     [openInspirationDetail],
   );
 
-  const { gridRef, columns } = useInspirationMasonryColumns(items);
+  useEffect(() => {
+    setMediaHeightRatios((prev) => {
+      const next: Record<string, number> = {};
+      items.forEach((item) => {
+        const ratio = prev[item.id];
+        if (ratio !== undefined) {
+          next[item.id] = ratio;
+        }
+      });
+
+      const prevKeys = Object.keys(prev);
+      const nextKeys = Object.keys(next);
+      if (
+        prevKeys.length === nextKeys.length &&
+        prevKeys.every((key) => prev[key] === next[key])
+      ) {
+        return prev;
+      }
+      return next;
+    });
+  }, [items]);
+
+  const handleMediaMeasure = useCallback((itemId: string, ratio: number) => {
+    if (!Number.isFinite(ratio) || ratio <= 0) {
+      return;
+    }
+
+    setMediaHeightRatios((prev) => {
+      if (prev[itemId] === ratio) {
+        return prev;
+      }
+      return { ...prev, [itemId]: ratio };
+    });
+  }, []);
+
+  const getItemHeight = useCallback(
+    (item: HbConfigListItem) =>
+      (mediaHeightRatios[item.id] ?? DEFAULT_INSPIRATION_MEDIA_HEIGHT_RATIO) +
+      INSPIRATION_CARD_CHROME_HEIGHT_RATIO,
+    [mediaHeightRatios],
+  );
+
+  const { gridRef, columns } = useInspirationMasonryColumns(
+    items,
+    getItemHeight,
+  );
   const { hasMore, loadingMore, sentinelRef } = useHomeInspirationLoadMore(
     !categoryLoading && items.length > 0,
   );
@@ -284,6 +362,7 @@ export const HomeInspirationGallery: React.FC = () => {
                       key={item.id}
                       item={item}
                       onOpen={handleOpenInspirationDetail}
+                      onMediaMeasure={handleMediaMeasure}
                     />
                   ))}
                 </div>

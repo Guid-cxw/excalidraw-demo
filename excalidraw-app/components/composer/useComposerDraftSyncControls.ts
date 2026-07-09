@@ -17,37 +17,50 @@ type UseComposerDraftSyncControlsParams = {
   savedComposerRangeRef: RefObject<Range | null>;
   applySyncResult: ComposerDraftSyncStateUpdater;
   hidePlaceholderDuringIme?: () => void;
+  skipCaretScrollRef?: { current: boolean };
 };
 
-/** 输入区 DOM 同步、1200 字限制、IME 组字与 beforeinput 拦截（首页 / design-assistant 共用） */
+/** 输入区 DOM 同步、1000 字限制、IME 组字与 beforeinput 拦截（首页 / design-assistant 共用） */
 export function useComposerDraftSyncControls({
   composerRef,
   savedComposerRangeRef,
   applySyncResult,
   hidePlaceholderDuringIme,
+  skipCaretScrollRef,
 }: UseComposerDraftSyncControlsParams) {
   const composerImeComposingRef = useRef(false);
+  const composerDomMutatingRef = useRef(false);
 
   const syncDraftFromComposer = useCallback(
     (options?: { force?: boolean }) => {
       const el = composerRef.current;
       if (!el) {
-        return;
+        return undefined;
       }
 
       if (composerImeComposingRef.current && !options?.force) {
         hidePlaceholderDuringIme?.();
         applyComposerDraftSyncImePreview(el);
-        return;
+        return undefined;
       }
 
-      applySyncResult(applyComposerDraftSync(el, savedComposerRangeRef));
+      composerDomMutatingRef.current = true;
+      try {
+        const result = applyComposerDraftSync(el, savedComposerRangeRef, {
+          skipCaretScroll: skipCaretScrollRef?.current,
+        });
+        applySyncResult(result);
+        return result;
+      } finally {
+        composerDomMutatingRef.current = false;
+      }
     },
     [
       applySyncResult,
       composerRef,
       hidePlaceholderDuringIme,
       savedComposerRangeRef,
+      skipCaretScrollRef,
     ],
   );
 
@@ -57,7 +70,9 @@ export function useComposerDraftSyncControls({
       if (!composer || composerImeComposingRef.current) {
         return;
       }
-      if (!shouldPreventComposerTextInput(composer, e.nativeEvent as InputEvent)) {
+      if (
+        !shouldPreventComposerTextInput(composer, e.nativeEvent as InputEvent)
+      ) {
         return;
       }
       e.preventDefault();
@@ -82,6 +97,7 @@ export function useComposerDraftSyncControls({
 
   return {
     composerImeComposingRef,
+    composerDomMutatingRef,
     syncDraftFromComposer,
     handleComposerBeforeInput,
     handleComposerCompositionStart,

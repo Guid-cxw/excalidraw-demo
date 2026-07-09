@@ -64,6 +64,11 @@
     transform: translateX(-50%);
   }
 
+  .design-assistant__skill-book-popover--below {
+    top: calc(100% + 0.5rem);
+    bottom: auto;
+  }
+
   .design-assistant__skill-book-empty {
     display: flex;
     align-items: center;

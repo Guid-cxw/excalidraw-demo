@@ -45,6 +45,7 @@ import {
   canHaveArrowheads,
   getTargetElements,
   hasBackground,
+  hasFreedrawMode,
   hasStrokeStyle,
   hasStrokeWidth,
 } from "../scene";
@@ -65,6 +66,8 @@ import {
   useStylesPanelMode,
   useExcalidrawContainer,
 } from "./App";
+import { usePreferToolbarTapFlyout } from "../hooks/usePreferToolbarTapFlyout";
+import { useDismissTapFlyoutOnOutsidePointerDown } from "../hooks/useDismissTapFlyoutOnOutsidePointerDown";
 import Stack from "./Stack";
 import { ToolButton } from "./ToolButton";
 import {
@@ -102,7 +105,6 @@ import type {
   AppClassProperties,
   AppProps,
   UIAppState,
-  Zoom,
   AppState,
 } from "../types";
 import type { ActionManager } from "../actions/manager";
@@ -255,9 +257,9 @@ export const SelectedShapeActions = ({
         targetElements.some((element) => hasStrokeWidth(element.type))) &&
         renderAction("changeStrokeWidth")}
 
-      {(appState.activeTool.type === "freedraw" ||
-        targetElements.some((element) => element.type === "freedraw")) &&
-        renderAction("changeStrokeShape")}
+      {(hasFreedrawMode(appState.activeTool.type) ||
+        targetElements.some((element) => hasFreedrawMode(element.type))) &&
+        renderAction("changeFreedrawMode")}
 
       {(hasStrokeStyle(appState.activeTool.type) ||
         targetElements.some((element) => hasStrokeStyle(element.type))) && (
@@ -423,7 +425,6 @@ const CombinedShapeProperties = ({
             })}
             title={t("labels.stroke")}
             onClick={(e) => {
-              e.preventDefault();
               e.stopPropagation();
 
               setAppState({
@@ -448,6 +449,17 @@ const CombinedShapeProperties = ({
                   hasStrokeWidth(element.type),
                 )) &&
                 renderAction("changeStrokeWidth")}
+              {
+                /* in compact UI the freedraw pressure setting is rendered as a
+                  standalone cycle button in the compact actions list; we render
+                  it in the combined properties popup as well for clarity
+                */
+                (hasFreedrawMode(appState.activeTool.type) ||
+                  targetElements.some((element) =>
+                    hasFreedrawMode(element.type),
+                  )) &&
+                  renderAction("changeFreedrawMode")
+              }
               {(hasStrokeStyle(appState.activeTool.type) ||
                 targetElements.some((element) =>
                   hasStrokeStyle(element.type),
@@ -515,7 +527,6 @@ const CombinedArrowProperties = ({
             })}
             title={t("labels.arrowtypes")}
             onClick={(e) => {
-              e.preventDefault();
               e.stopPropagation();
 
               setAppState({
@@ -612,7 +623,6 @@ const CombinedTextProperties = ({
             })}
             title={t("labels.textAlign")}
             onClick={(e) => {
-              e.preventDefault();
               e.stopPropagation();
 
               if (isOpen) {
@@ -728,7 +738,6 @@ const CombinedExtraActions = ({
             })}
             title={t("labels.actions")}
             onClick={(e) => {
-              e.preventDefault();
               e.stopPropagation();
               setAppState({
                 openPopup: isOpen ? null : "compactOtherProperties",
@@ -817,6 +826,63 @@ const CombinedExtraActions = ({
   );
 };
 
+/** 窄侧边栏（MD / 视频）：透明度以弹层展示，避免滑块被挤压变形 */
+const CompactOpacityAction = ({
+  appState,
+  renderAction,
+  setAppState,
+  container,
+}: {
+  appState: UIAppState;
+  renderAction: ActionManager["renderAction"];
+  setAppState: React.Component<any, AppState>["setState"];
+  container: HTMLDivElement | null;
+}) => {
+  const isOpen = appState.openPopup === "compactOpacity";
+
+  return (
+    <div className="compact-action-item">
+      <Popover.Root
+        open={isOpen}
+        onOpenChange={(open) => {
+          setAppState({ openPopup: open ? "compactOpacity" : null });
+        }}
+      >
+        <Popover.Trigger asChild>
+          <button
+            type="button"
+            className={clsx("compact-action-button properties-trigger", {
+              active: isOpen,
+            })}
+            title={t("labels.opacity")}
+            aria-label={t("labels.opacity")}
+            onClick={(e) => {
+              e.stopPropagation();
+              setAppState({
+                openPopup: isOpen ? null : "compactOpacity",
+              });
+            }}
+          >
+            {adjustmentsIcon}
+          </button>
+        </Popover.Trigger>
+        {isOpen && (
+          <PropertiesPopover
+            className={PROPERTIES_CLASSES}
+            container={container}
+            style={{ maxWidth: "13rem" }}
+            onClose={() => {}}
+          >
+            <div className="selected-shape-actions">
+              {renderAction("changeOpacity")}
+            </div>
+          </PropertiesPopover>
+        )}
+      </Popover.Root>
+    </div>
+  );
+};
+
 const LinearEditorAction = ({
   appState,
   renderAction,
@@ -872,7 +938,12 @@ export const CompactShapeActions = ({
   if (isSimplifiedCanvasMediaToolbarSelection(targetElements)) {
     return (
       <div className="compact-shape-actions">
-        <div className="compact-action-item">{renderAction("changeOpacity")}</div>
+        <CompactOpacityAction
+          appState={appState}
+          renderAction={renderAction}
+          setAppState={setAppState}
+          container={container}
+        />
         {!isEditingTextOrNewElement && (
           <>
             <div className="compact-action-item">
@@ -911,6 +982,14 @@ export const CompactShapeActions = ({
       {canChangeBackgroundColor(appState, targetElements) && (
         <div className="compact-action-item">
           {renderAction("changeBackgroundColor")}
+        </div>
+      )}
+
+      {/* Freedraw pressure: standalone button cycling the variability mode */}
+      {(hasFreedrawMode(appState.activeTool.type) ||
+        targetElements.some((element) => hasFreedrawMode(element.type))) && (
+        <div className="compact-action-item">
+          {renderAction("changeFreedrawMode", { cycle: true })}
         </div>
       )}
 
@@ -1041,9 +1120,12 @@ export const MobileShapeActions = ({
             flex: 1,
           }}
         >
-          <div className="compact-action-item">
-            {renderAction("changeOpacity")}
-          </div>
+          <CompactOpacityAction
+            appState={appState}
+            renderAction={renderAction}
+            setAppState={setAppState}
+            container={container}
+          />
           <CombinedExtraActions
             appState={appState}
             renderAction={renderAction}
@@ -1205,12 +1287,22 @@ export const ShapesSwitcher = ({
   const { container } = useExcalidrawContainer();
   const { renderToolbarAddon, renderBeforeExtraTools } = useAppProps();
   const [isExtraToolsMenuOpen, setIsExtraToolsMenuOpen] = useState(false);
+  const extraToolsTriggerRef = useRef<HTMLButtonElement>(null);
   const extraToolsCloseTimerRef = useRef<
     ReturnType<typeof setTimeout> | undefined
   >(undefined);
   const stylesPanelMode = useStylesPanelMode();
   const isFullStylesPanel = stylesPanelMode === "full";
   const isCompactStylesPanel = stylesPanelMode === "compact";
+  const preferTapFlyout = usePreferToolbarTapFlyout();
+  /** 触控/H5 与桌面 full 一致：选择工具独立展示，套索进「更多工具」 */
+  const useDesktopSelectionToolbarLayout =
+    isFullStylesPanel || preferTapFlyout;
+
+  // a pen detected on a tool button's pointer-down, to be applied (enabling
+  // pen mode) only after the tap's `change` has committed — see the tool
+  // button handlers below
+  const pendingPenDetectionRef = useRef(false);
 
   const SELECTION_TOOLS = [
     {
@@ -1228,7 +1320,7 @@ export const ShapesSwitcher = ({
   const frameToolSelected = activeTool.type === "frame";
   const laserToolSelected = activeTool.type === "laser";
   const lassoToolSelected =
-    isFullStylesPanel &&
+    useDesktopSelectionToolbarLayout &&
     activeTool.type === "lasso" &&
     app.state.preferredSelectionTool.type !== "lasso";
 
@@ -1269,13 +1361,15 @@ export const ShapesSwitcher = ({
     }, 120);
   }, []);
 
-  const extraToolsHoverZoneProps = {
-    onPointerEnter: () => {
-      dismissInstantTooltip();
-      keepExtraToolsOpen();
-    },
-    onPointerLeave: scheduleExtraToolsClose,
-  };
+  const extraToolsHoverZoneProps = preferTapFlyout
+    ? {}
+    : {
+        onPointerEnter: () => {
+          dismissInstantTooltip();
+          keepExtraToolsOpen();
+        },
+        onPointerLeave: scheduleExtraToolsClose,
+      };
 
   const closeExtraToolsMenu = useCallback(() => {
     if (extraToolsCloseTimerRef.current) {
@@ -1284,6 +1378,14 @@ export const ShapesSwitcher = ({
     }
     setIsExtraToolsMenuOpen(false);
   }, []);
+
+  useDismissTapFlyoutOnOutsidePointerDown({
+    enabled: preferTapFlyout,
+    isOpen: isExtraToolsMenuOpen,
+    onClose: closeExtraToolsMenu,
+    triggerRef: extraToolsTriggerRef,
+    contentSelector: ".App-toolbar__extra-tools-dropdown",
+  });
 
   return (
     <>
@@ -1324,11 +1426,11 @@ export const ShapesSwitcher = ({
           const keybindingLabel =
             value === "hand" ? undefined : shortcutKeybindingLabel;
 
-          // when in compact styles panel mode (tablet)
-          // use a ToolPopover for selection/lasso toggle as well
+          // compact 平板：选择/套索合并为 ToolPopover；触控端与桌面一致则跳过
           if (
             (value === "selection" || value === "lasso") &&
-            isCompactStylesPanel
+            isCompactStylesPanel &&
+            !preferTapFlyout
           ) {
             return (
               <ToolPopover
@@ -1373,8 +1475,13 @@ export const ShapesSwitcher = ({
               aria-keyshortcuts={shortcut}
               data-testid={`toolbar-${value}`}
               onPointerDown={({ pointerType }) => {
+                // Detect the pen here (pointerType is reliable on pointer-down)
+                // but DON'T enable pen mode yet: calling setState mid-gesture
+                // re-renders the controlled radio and, on iOS/iPadOS, aborts
+                // the ensuing click so the tool isn't selected on the first pen
+                // tap. Defer it until the tap's `change` has committed (below).
                 if (!app.state.penDetected && pointerType === "pen") {
-                  app.togglePenMode(true);
+                  pendingPenDetectionRef.current = true;
                 }
 
                 if (value === "selection") {
@@ -1385,11 +1492,22 @@ export const ShapesSwitcher = ({
                   }
                 }
               }}
-              onChange={({ pointerType }) => {
+              onChange={() => {
                 if (app.state.activeTool.type !== value) {
                   trackEvent("toolbar", value, "ui");
                 }
                 app.setActiveTool({ type: value });
+
+                // Apply the pen detection captured on pointer-down now that the
+                // tool is selected. rAF keeps the resulting re-render out of the
+                // `change` event itself. We rely on the pointer-down detection
+                // rather than this handler's pointerType because the latter is
+                // unreliable on iOS (its backing ref is cleared before the
+                // delayed click fires).
+                if (pendingPenDetectionRef.current) {
+                  pendingPenDetectionRef.current = false;
+                  requestAnimationFrame(() => app.togglePenMode(true));
+                }
               }}
             />
           );
@@ -1421,11 +1539,13 @@ export const ShapesSwitcher = ({
 
       <HoverCard.Root
         open={isExtraToolsMenuOpen}
+        onOpenChange={preferTapFlyout ? setIsExtraToolsMenuOpen : undefined}
         openDelay={0}
         closeDelay={0}
       >
         <HoverCard.Trigger asChild>
           <button
+            ref={extraToolsTriggerRef}
             type="button"
             className={clsx(
               "dropdown-menu-button App-toolbar__extra-tools-trigger zen-mode-transition",
@@ -1442,6 +1562,11 @@ export const ShapesSwitcher = ({
             aria-label={t("toolBar.extraTools")}
             data-testid="dropdown-menu-button"
             {...extraToolsHoverZoneProps}
+            onClick={() => {
+              if (preferTapFlyout) {
+                setIsExtraToolsMenuOpen((open) => !open);
+              }
+            }}
           >
             {embeddableToolSelected
               ? EmbedIcon
@@ -1495,7 +1620,7 @@ export const ShapesSwitcher = ({
                   {t("toolBar.laser")}
                 </MenuItemContent>
               </button>
-              {isFullStylesPanel && (
+              {useDesktopSelectionToolbarLayout && (
                 <button
                   type="button"
                   className={getDropdownMenuItemClassName(
@@ -1555,10 +1680,8 @@ export const ShapesSwitcher = ({
 
 export const ZoomActions = ({
   renderAction,
-  zoom,
 }: {
   renderAction: ActionManager["renderAction"];
-  zoom: Zoom;
 }) => (
   <Stack.Col gap={1} className={CLASSES.ZOOM_ACTIONS}>
     <Stack.Row align="center">
